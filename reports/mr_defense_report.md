@@ -283,3 +283,40 @@ Full theory, affine-invariance proof, and MSc Ch. 6 corrections are documented i
 
 ![Continuous Gaussian MR Results](continuous_mr_results.png)
 
+---
+
+## Unified Mixed Discrete–Continuous Mixture Ratio & Real-World Benchmarks (Phase 3)
+
+Implemented in [mixed_mr.py](../src/mr/mixed_mr.py) and dispatched cleanly alongside discrete and continuous MR via `MixtureRatio(var_domains, connections)` ([unified.py](../src/mr/unified.py)). Exact mathematical reductions to `DiscreteMixtureRatio` and `GaussianMixtureRatio` hold to `1e-9`; central finite-difference checks of `d(log H)` w.r.t. $\Theta_D$, $\tau$, and $\theta$ pass for both continuous and discrete targets (`25/25` unit tests passing).
+
+**All 4 real-world benchmarks are strictly causal single-pass online** (`nonconverged = 0`, `damp = 0.0%–0.1%` everywhere!).
+
+| Task | Method | Early NLL | Final NLL | Aux Metric (RMSE / Brier / Acc / F1) | `damp` / `nc` |
+|---|---|---:|---:|---|---|
+| **M1:** Beijing PM2.5 mixed reg. (`cbwd`+lags+met., `T=5000`) | `Mixed_GStdMix` | **`+0.0245`** | **`-0.0650`** | `RMSE = 0.2613` | `0.0% / 0` |
+| | `PureCont_GMR` (32p, no `cbwd`) | `+0.0302` | `-0.0568` | `RMSE = 0.2681` | `0.0% / 0` |
+| | `MixedMR_t` (137p) | `+0.2800` | `+0.0434` | `RMSE = 0.3278` | `0.0% / 0` |
+| | `MixedMR_gauss` (137p) | `+0.2830` | `+0.0447` | `RMSE = 0.3286` | `0.0% / 0` |
+| | `Mixed_LinearReg` (46p) | `+0.0299` | `+0.0500` | `RMSE = 0.2544` | `0.0% / 0` |
+| | `Mixed_OnlineMoE` (77p) | `+0.1892` | `+0.0509` | `RMSE = 0.2943` | `0.0% / 0` |
+| **M2:** Beijing PM2.5 Hazard (`pm2.5≥150`, `22.3%` pos, `T=5000`) | **`MixedMR`** | `0.2308` | **`0.2210`** | **`Brier=0.0628`**, **`Acc=0.921`**, `F1=0.812` | `0.0% / 0` |
+| | `OnlineLogistic` | **`0.1749`** | `0.3221` | `Brier=0.0662`, `Acc=0.919`, **`F1=0.817`** | `0.0% / 0` |
+| | `NaiveBayes` | `0.2491` | `0.3494` | `Brier=0.0950`, `Acc=0.869`, `F1=0.757` | `0.0% / 0` |
+| | `OnlineMLP` | `0.1808` | `0.6633` | `Brier=0.1102`, `Acc=0.873`, `F1=0.711` | `0.0% / 0` |
+| **M3:** UCI Auto MPG mixed reg. (`origin`+4 cont., `N=392`, 10 seeds) | `Mixed_LinearReg` | **`2.680`** | **`2.650`** | **`RMSE = 3.41 mpg`** | `0.0% / 0` |
+| | `Mixed_OnlineMoE` | `2.721` | `2.656` | `RMSE = 3.47 mpg` | `0.0% / 0` |
+| | **`MixedMR_t`** | `2.852` | `2.772` | `RMSE = 3.82 mpg` | `0.1% / 0` |
+| | `MixedMR_gauss` | `2.877` | `2.795` | `RMSE = 3.89 mpg` | `0.0% / 0` |
+| | `Mixed_GStdMix` | `2.938` | `2.863` | `RMSE = 4.23 mpg` | `0.0% / 0` |
+| **M4:** UCI Breast Cancer (`N=569`, 6 cont.→bin, 10 seeds) | `OnlineLogistic` | **`0.192`** | **`0.189`** | **`Brier=0.055`, `Acc=0.922`, `F1=0.893`** | `0.0% / 0` |
+| | **`MixedMR`** | `0.312` | `0.247` | `Brier=0.071`, `Acc=0.909`, `F1=0.867` | `0.1% / 0` |
+| | `OnlineMLP` | `0.238` | `0.248` | `Brier=0.066`, `Acc=0.916`, `F1=0.886` | `0.0% / 0` |
+| | `NaiveBayes` | `0.408` | `0.377` | `Brier=0.070`, `Acc=0.916`, `F1=0.882` | `0.0% / 0` |
+
+**Honest takeaways from Phase 3:**
+- **Standout result (`M2`, imbalanced real-world hazard alerting):** `MixedMR` has the best final log-loss and Brier score of the four online classifiers (`0.2210` vs. `OnlineLogistic 0.3221`, `NaiveBayes 0.3494`, `OnlineMLP 0.6633`) with the best accuracy (`92.1%`), and its running NLL stays flat while the logistic/MLP curves drift upward after `t≈1500` (see plot). Caveats: `OnlineLogistic` is better early (`@500`: `0.1749` vs. `0.2308`) and has a slightly higher F1 (`0.817` vs. `0.812`); baseline learning rates were not tuned (neither were MR's), so part of the drift is likely Adam overconfidence under non-stationarity. Single stream, no significance test.
+- **vs. `Mixed_GStdMix` on mixed tabular regression (`M3` Auto MPG):** `MixedMR_t` (`2.772`, `3.82 mpg`) is better than `Mixed_GStdMix` (`2.863`, `4.23 mpg`) averaged over 10 stream orders (no significance test run), while global additive `Mixed_LinearReg` (`2.650`, `3.41 mpg`) wins because MPG depends additively on all 4 features together.
+- **Where sparse 2-feature sub-components lose:** on full-6D nearly linearly separable `M4` (`OnlineLogistic 0.189` vs. `MixedMR 0.247`, though `MixedMR` beats `NaiveBayes 0.377` and ties `OnlineMLP 0.248`) and on `M1`, where conditioning on 4 wind directions splits data across sparse NIG chains (`137` params vs. `32` for `PureCont_GMR`, which scores `-0.0568`; `Mixed_GStdMix` is best at `-0.0650`). Adding wind direction/meteorology therefore did **not** help MR on PM2.5 in this configuration.
+
+![Mixed Real-World Benchmarks](mixed_real_benchmarks.png)
+

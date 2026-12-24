@@ -73,7 +73,16 @@
    - **Natural-precision ($\tau = 1/r$) Taylor discovery:** Expanding $H$ in variance $r$ (MSc Ch. 6) caused runaway $\nu_x \to 2.05, r_x \to 6.5 \times 10^4$ on correlated PM2.5 due to $1/(\nu-2)^2$; expanding in natural precision $\tau = 1/r \sim \operatorname{Gamma}(\nu/2, \Lambda/2)$ eliminates all singularities, satisfies $\Delta s_1 + \Delta s_2/\tilde\tau = 0$ identically, and improved PM2.5 NLL from `+0.0502` → **`-0.0570`** (`0.0%` damping, `0` nonconv).
    - **Exp C2 (`15 MC, T=600`):** `GMR` **beats `GStdMix` on ALL 4 streams** and **wins #1 overall** on `paper_c_51` (`-0.630`, `RMSE=2.498 vs GStdMix 3.125`, `100%` win vs `LinearAR`/`OnlineMoE`), `cont_rare_lag2` (`0.935`, `93%` win vs `GStdMix` & `OnlineMoE`), and `cont_rare_lag4` (`GMR_t 0.934`, `93%` win vs `GStdMix`, `87%` vs `OnlineMoE`). On `cont_tar_lag2`, `GMR_gauss` (`1.115`) beats `GStdMix` (`1.132`, `73%` win) and trails `OnlineMoE` (`1.041`).
    - **Exp C3 (Real-world continuous UCI Beijing PM2.5 `ln(1+pm2.5)`, ZERO binning):** `lag=2`: `GMR_t -0.0572` ties `GStdMix -0.0584` (beats `OnlineMoE +0.0152`, `LinearAR +0.0645`); `lag=3`: **`GMR_t -0.0629` #1 overall** (ahead of `GStdMix -0.0617`, `OnlineMoE +0.0235`, `LinearAR +0.0650`).
-   - **Tests:** `19/19` unit tests passing (`tests/test_mr_core.py` + `tests/test_gaussian_mr.py`, including central finite-difference `d(log H)/dtau` & `d(log H)/dtheta`, affine invariance, 1-step Taylor-vs-MC, and 150-step non-explosion test).
+   - **Tests:** `25/25` unit tests passing (`tests/test_mr_core.py`, `tests/test_gaussian_mr.py`, `tests/test_mixed_mr.py`, including central finite-difference gradients, affine invariance, 1-step Taylor-vs-MC, 150-step non-explosion, exact `1e-9` reductions of the mixed model to the discrete and Gaussian models).
+
+9. **Unified Mixed Discrete–Continuous MR (Phase 3 — `src/mr/mixed_mr.py`, `src/mr/unified.py`, `reports/mixed_real_benchmarks.png`):**
+   - `MixtureRatio(var_domains, connections)` dispatches to discrete / Gaussian / mixed MR; `MixedMixtureRatio` supports continuous *and* discrete targets (MSc Remark 11): each component = Dirichlet table over its discrete variables + a chain-rule NIG regression over its continuous variables inside each discrete cell; complement = discrete uniform × causal continuous reference marginals.
+   - **Real-world, strictly causal single-pass, 0 non-converged steps, ≤0.1% damping:**
+     - `M2` Beijing PM2.5 hazard alert (22.3% positives, T=5000): `MixedMR` NLL `0.2210` / Brier `0.0628` / Acc `0.921` / F1 `0.812` vs. `OnlineLogistic` `0.3221` / `0.0662` / `0.919` / `0.817`, `NaiveBayes` `0.3494`, `OnlineMLP` `0.6633` (logistic is better early, `0.1749` vs `0.2308` at `@500`).
+     - `M3` Auto MPG (10 orders): `MixedMR_t` `2.772` (`3.82 mpg`) beats `Mixed_GStdMix` `2.863` (`4.23 mpg`) but loses to `Mixed_LinearReg` `2.650` (`3.41 mpg`) and `Mixed_OnlineMoE` `2.656`.
+     - `M4` Breast Cancer (10 orders): `OnlineLogistic` `0.189` beats `MixedMR` `0.247` (≈`OnlineMLP` `0.248`, better than `NaiveBayes` `0.377`).
+     - `M1` PM2.5 mixed regression: `Mixed_GStdMix` `-0.0650` best; `MixedMR` (`+0.043`, 137 params) is worse than pure-continuous `GMR` (`-0.0568`, 32 params) — conditioning on wind direction splits data across sparse chains.
+   - **Honest summary:** the mixed model works and is numerically stable, but wins only on the imbalanced hazard-alert stream; it does not beat simple global baselines when the true relation is additive/linear over all features.
 
 ---
 

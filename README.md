@@ -1,6 +1,6 @@
 # Mixture Ratios (Modern Implementation & Defense Benchmarks)
 
-Clean, modern, vectorized Python implementation of the **discrete Bayesian Mixture Ratio (MR)** model from:
+Clean, modern, vectorized Python implementation of **discrete, continuous (Gaussian/NIG), and mixed discrete–continuous Bayesian Mixture Ratio (MR)** models extending:
 
 > Kárný, M., & Ruman, M. (2021). *Mixture ratio modeling of dynamic systems.*  
 > International Journal of Adaptive Control and Signal Processing, 35:660–675.  
@@ -11,19 +11,21 @@ The original legacy prototype is kept untouched in `legacy/mixture-ratio/` (git-
 ## Project Layout
 
 - `src/mr/`
+  - `unified.py` — unified `MixtureRatio(var_domains, connections)` factory dispatching discrete, continuous, or mixed MR automatically.
   - `dirichlet.py` — log-space Beta/digamma utilities and $O(K)$ damped Newton + Sherman-Morrison Dirichlet projection solver (Minka 2000).
-  - `forgetting.py` — pluggable `ForgettingRule` protocol (defaults to `NoForgetting`, $\lambda = 1$, ready for Paper C §4.3 forgetting later).
-  - `discrete_mr.py` — vectorized `DiscreteMixtureRatio` supporting full first-order Taylor expansion, legacy $\alpha$-only Taylor, and exact Monte Carlo integration; Bayesian predictive (Eq. 29) and plug-in predictive modes.
-  - `discrete_std_mix.py` — constant-weight Bayesian dynamic mixture baseline (`StdMix`, Kárný 2014).
-  - `baselines.py` — CPU-fast fair baselines: `EmpiricalMarkov`, `OnlineMoE` (strict 1-pass & windowed), `OnlineARMLP` (1-pass & offline multi-epoch), `OnlineFactorizedPC`, and `OfflineChowLiuTree`.
-  - `data.py` — non-MR synthetic streams (Exp 1) and cached real-world dataset loaders (Exp 3).
+  - `nig.py` — conjugate Normal-Inverse-Gamma (`NIGFactor`) factor, unique 1D $\nu$ solver, and causal 1D `OnlineScalarMarginal` complement tracker.
+  - `forgetting.py` — pluggable `ForgettingRule` protocol (`NoForgetting`, `PaperCForgetting`, `StabilizedExponentialForgetting`).
+  - `discrete_mr.py` — vectorized `DiscreteMixtureRatio` (full Taylor, legacy $\alpha$-only Taylor, and exact MC; Bayesian predictive Eq. 29 and plug-in modes).
+  - `gaussian_mr.py` — `GaussianMixtureRatio` with causal shared reference marginal complements $G_{t;c}$ and natural-precision ($\tau = 1/r$) Taylor expansion.
+  - `mixed_mr.py` — `MixedMixtureRatio` (MSc Remark 11) supporting both continuous and discrete targets with arbitrary mixed discrete/continuous regressors (reduces identically to `DiscreteMixtureRatio` and `GaussianMixtureRatio`).
+  - `discrete_std_mix.py` / `gaussian_std_mix.py` — constant-weight Bayesian dynamic mixture baselines (`StdMix`).
+  - `baselines.py` / `gaussian_baselines.py` / `mixed_baselines.py` — fair single-pass CPU baselines (`EmpiricalMarkov`, `OnlineMoE`, `OnlineARMLP`, `OnlineFactorizedPC`, `OfflineChowLiuTree`, `ContinuousBayesianLinearAR`, `MixedOnlineNaiveBayes`, `MixedOnlineLogistic`, `MixedOnlineMLPClassifier`).
+  - `data.py` — non-MR synthetic streams and cached real-world dataset loaders.
   - `stats.py` — prequential NLL, nonparametric bootstrap 95% CIs, and paired Wilcoxon tests.
-- `tests/` — core math, canonicalization, stability, and Taylor-vs-MC unit tests.
-- `scripts/`
-  - `run_gate0.py` — reproduces Paper C §5.3 Table 1 sanity check.
-  - `run_defense_benchmarks.py` — resumable CPU-only runner for Experiments 1–3 and plots.
-- `docs/MIXTURE_RATIO_AGENT_BRIEF.md` — PhD defense context and experiment specification.
-- `reports/` — benchmark JSON outputs, plots, and defense report templates.
+- `tests/` — `25/25` unit tests (exact reductions, finite-difference gradient checks, affine invariance, Taylor-vs-MC, non-explosion, stability).
+- `docs/` — `MIXTURE_RATIO_AGENT_BRIEF.md` and `CONTINUOUS_MR_THEORY.md` (complement proof + precision-Taylor derivation).
+- `scripts/` — `run_gate0.py`, `run_defense_benchmarks.py`, `run_forgetting_ablation.py`, `run_structure_prior_ablation.py`, `run_mr_advantage_showcase.py`, `run_continuous_mr_experiments.py`, `run_mixed_real_benchmarks.py`.
+- `reports/` — benchmark JSON outputs, PNG figures, `mr_defense_report.md`, `HANDOFF_SUMMARY.md`, and `mr_msc_delta_template.md`.
 
 ## Quickstart
 

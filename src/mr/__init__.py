@@ -17,9 +17,13 @@ from .forgetting import (
 )
 from .gaussian_mr import GaussianMixtureRatio
 from .gaussian_std_mix import GaussianStandardMixture
+from .mixed_mr import MixedMixtureRatio
 from .nig import NIGFactor, OnlineScalarMarginal
+from .unified import MixtureRatio
 
 __all__ = [
+    "MixtureRatio",
+    "MixedMixtureRatio",
     "DiscreteMixtureRatio",
     "DiscreteStandardMixture",
     "GaussianMixtureRatio",
