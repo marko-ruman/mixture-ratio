@@ -63,18 +63,18 @@
 \maketitle
 
 \begin{abstract}
-\noindent This technical note documents the unified formulation, corrected approximate Bayesian recursive estimation equations, single-pass algorithm, and empirical evaluation of discrete, continuous, and mixed discrete--continuous Mixture Ratio (MR) models. Three concrete methodological results are presented beyond Kárný \& Ruman (2021) and Ruman (2018): (i)~a proper, parameter-free, affine-invariant complement distribution $G_{t;c}(\underline{\rho}_{t;c})$ based on causal 1D reference marginals that eliminates the Bartlett--Lindley dimensional collapse of flat Gaussian complements; (ii)~a natural-precision ($\tau = 1/r$) first-order Taylor expansion of the ratio denominator $H(\rho_t, \Theta)$ that removes the $1/(\nu-2)^2$ variance-explosion instability and conserves degrees of freedom to first order; and (iii)~a verified list of algebraic errata and forgetting-rule findings. All models pass 28/28 unit tests (exact reductions to $10^{-9}$, central finite-difference gradient checks, Monte Carlo validation) and achieve zero non-converged updates across $>500{,}000$ recursive steps. On 11 real-world online benchmarks with autocorrelation-robust Diebold--Mariano HAC and Holm--Bonferroni-adjusted Wilcoxon tests, the mixed MR classifier achieves the lowest log-loss and Brier score on 4 of 5 classification tasks while ties and losses on additive/smooth regression streams are reported explicitly.
+\noindent This technical note documents the \emph{complete, general} unified formulation, conjugate posterior families, complement theory, approximate Bayesian recursive estimation equations, single-pass algorithm, and empirical evaluation of discrete, continuous, and arbitrary mixed discrete--continuous Mixture Ratio (MR) models—supporting \emph{both} continuous ($O_t \in \R$) and discrete ($O_t \in \{0,\dots,K_0-1\}$) targets with arbitrary mixed discrete/continuous regressors. Three concrete methodological results are presented beyond Kárný \& Ruman (2021) and Ruman (2018): (i)~a proper, parameter-free, affine-invariant hybrid complement distribution $G_{t;c}(\underline{\rho}_{t;c})$ (uniform on discrete complements, causal 1D NIG reference marginals on continuous complements) that eliminates the Bartlett--Lindley dimensional collapse of flat Gaussian complements; (ii)~a natural-precision ($\tau = 1/r$) first-order Taylor expansion of the ratio denominator $H(\rho_t, \Theta)$ that removes the $1/(\nu-2)^2$ variance-explosion instability and conserves degrees of freedom to first order; and (iii)~a verified list of algebraic errata and forgetting-rule findings. All models pass 28/28 unit tests (exact reductions to $10^{-9}$, central finite-difference gradient checks, Monte Carlo validation) and achieve zero non-converged updates across $>500{,}000$ recursive steps. On 11 continuous/mixed real-world online benchmarks with autocorrelation-robust Diebold--Mariano HAC and Holm--Bonferroni-adjusted Wilcoxon tests, the mixed MR classifier achieves the lowest log-loss and Brier score on 4 of 5 classification tasks while ties and losses on additive/smooth regression streams are reported explicitly.
 \end{abstract}
 
 % ============================================================================
-\section{Unified Model Formulation}
+\section{Unified Mixture Ratio Formulation (Discrete, Continuous, and Mixed)}
 % ============================================================================
 
-Consider a sequential data stream of target observations $O_t$ and regression vectors $\rho_t = (x_{t,1},\dots,x_{t,d})$ under the natural conditions of control (Kárný \& Ruman 2021, Eq.~2). Each variable $j \in \{0,1,\dots,d\}$ (with index $0$ denoting $O_t$) has domain specification
+Consider a sequential data stream of target observations $O_t$ and $d$-dimensional regression vectors $\rho_t = (x_{t,1},\dots,x_{t,d})$ observed under the natural conditions of control (Kárný \& Ruman 2021, Eq.~2). Each variable $j \in \{0,1,\dots,d\}$ (with index $0$ denoting the output target $O_t$ and $\{1,\dots,d\}$ denoting the regressors $\rho_t$) carries an arbitrary domain specification
 \[
   d_j \in \N_{\ge 2} \cup \{\mathrm{cont}\},
 \]
-where $d_j = K_j \in \N_{\ge 2}$ denotes a discrete variable on $\{0,\dots,K_j-1\}$ and $d_j = \mathrm{cont}$ denotes a real-valued variable on $\R$.
+where $d_j = K_j \in \N_{\ge 2}$ denotes a categorical/discrete variable taking values in $\{0,\dots,K_j-1\}$ and $d_j = \mathrm{cont}$ denotes a real-valued continuous variable on $\R$. No restriction is imposed on whether the target or any regressor is discrete or continuous: the exact same framework covers pure discrete, pure continuous, mixed regression, and mixed classification models.
 
 \begin{table}[ht]
 \centering\footnotesize
@@ -86,7 +86,9 @@ Symbol & Meaning \\
 \midrule
 $O_t, \rho_t = (x_{t,1},\dots,x_{t,d})$ & Target observation and $d$-dimensional regression vector at step $t$ \\
 $U_c,\, S_c = U_c\setminus\{0\},\, \underline{S}_c$ & Variable subset, active regressors, and complement regressors of component $c$ \\
-$D_c,\, C_c$ & Discrete and continuous index partitions of $U_c$ ($S_c = S_c^{\mathrm{disc}}\sqcup S_c^{\mathrm{cont}}$) \\
+$D_c,\, C_c$ & Discrete and continuous index partitions of $U_c$ ($U_c = D_c \sqcup C_c$) \\
+$S_c^{\mathrm{disc}},\, S_c^{\mathrm{cont}}$ & Discrete and continuous active regressors ($\underline{S}_c = \underline{S}_c^{\mathrm{disc}} \sqcup \underline{S}_c^{\mathrm{cont}}$) \\
+$M_c = \prod_{j\in D_c} K_j$ & Number of discrete joint cells in component $c$ ($M_c = 1$ if $D_c = \emptyset$) \\
 $\alpha = (\alpha_1,\dots,\alpha_C) \in \Delta^{C-1}$ & Joint-mixture component weights (posterior: $\Dir(\alpha \mid v_t)$) \\
 $\Theta_{c,D},\, V_{t;c,D}$ & Discrete joint probability table of component $c$ and its Dirichlet statistic \\
 $(\theta_{c,m,i}, r_{c,m,i}),\, \tau = 1/r$ & Linear-Gaussian factor parameters in cell $m$, variance $r$, and natural precision $\tau$ \\
@@ -94,7 +96,7 @@ $(\hat\theta, V_\psi, \nu, \Lambda)$ & Sufficient statistics of a single conjuga
 $N_c(\rho_{t;c}, \Theta_c),\, G_{t;c}(\underline{\rho}_{t;c})$ & Marginal over $O_t$ of component $c$ and parameter-free complement density \\
 $H(\rho_t, \Theta)$ & Inverse mixture-ratio denominator $\big(\sum_c \alpha_c N_c G_{t;c}\big)^{-1}$ \\
 $\tilde Q_{t;d}(\Theta),\, \tilde w_{d,c},\, w_d$ & Auxiliary conjugate density, inner denominator weights, and posterior component weights \\
-$q_{t-1}(x_j)$ & Causal 1D reference marginal density for continuous regressor $j$ \\
+$q_{t-1}(x_j)$ & Causal 1D NIG reference marginal density for continuous regressor $j$ \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -106,19 +108,19 @@ A standard finite mixture of \emph{conditional} models, $S(O_t \mid \rho_t) = \s
   = \frac{J(O_t, \rho_t \mid \Theta)}{\int J(o, \rho_t \mid \Theta)\,do}
   = \sum_{c=1}^{C}
     \underbrace{\frac{\alpha_c N_c(\rho_{t;c}, \Theta_c) G_{t;c}(\underline{\rho}_{t;c})}{\sum_{\tilde c} \alpha_{\tilde c} N_{\tilde c}(\rho_{t;\tilde c}, \Theta_{\tilde c}) G_{t;\tilde c}(\underline{\rho}_{t;\tilde c})}}_{w_c(\rho_t,\Theta)}
-    \underbrace{\frac{J_c(O_t, \rho_{t;c} \mid \Theta_c)}{N_c(\rho_{t;c}, \Theta_c)}}_{M_c(O_t \mid \rho_{t;c}, \Theta_c)}.
+    \underbrace{\frac{J_c(O_t, \rho_{t;c} \mid \Theta_c)}{N_c(\rho_{t;c}, \Theta_c)}}_{M_c(O_t \mid \rho_{t;c}, \Theta_c)},
 \]
-The resulting weights $w_c(\rho_t, \Theta)$ depend dynamically on $\rho_t$—automatically boosting whichever component best explains the \emph{current regressor context}—with zero extra gating parameters.
+where $\int(\cdot)\,do$ denotes summation when $O_t$ is discrete and Lebesgue integration when $O_t$ is continuous. The resulting weights $w_c(\rho_t, \Theta)$ depend dynamically on $\rho_t$—automatically boosting whichever component best explains the \emph{current regressor context}—with zero extra gating parameters.
 
-\paragraph{Ratio of finite joint mixtures.}
-With $C = |c|$ components, each component $c \in \{1,\dots,C\}$ models $U_c \subseteq \{0,\dots,d\}$ with $0 \in U_c$. Write $\rho_{t;c} = (x_{t,j})_{j \in S_c}$ and $\underline{\rho}_{t;c} = (x_{t,j})_{j \in \underline{S}_c}$ where $\underline{S}_c = \{1,\dots,d\} \setminus S_c$. The joint model is
+\paragraph{General ratio of finite joint mixtures.}
+With $C = |c|$ components, each component $c \in \{1,\dots,C\}$ models a subset $U_c \subseteq \{0,\dots,d\}$ with $0 \in U_c$. Write $\rho_{t;c} = (x_{t,j})_{j \in S_c}$ and $\underline{\rho}_{t;c} = (x_{t,j})_{j \in \underline{S}_c}$ where $S_c = U_c\setminus\{0\}$ and $\underline{S}_c = \{1,\dots,d\} \setminus S_c$. The joint model is
 \begin{equation}
   J(O_t, \rho_t \mid \Theta)
   = \sum_{c=1}^{C} \alpha_c \, J_c(O_t, \rho_{t;c} \mid \Theta_c) \, G_{t;c}(\underline{\rho}_{t;c}),
   \qquad \alpha \in \Delta^{C-1},
   \label{eq:joint}
 \end{equation}
-where $G_{t;c}(\underline{\rho}_{t;c})$ is parameter-free with respect to $\Theta = (\alpha, (\Theta_c)_{c=1}^C)$. This induces the conditional Mixture Ratio predictor
+where $G_{t;c}(\underline{\rho}_{t;c})$ is parameter-free with respect to $\Theta = (\alpha, (\Theta_c)_{c=1}^C)$. Conditioning on $\rho_t$ gives the general Mixture Ratio predictor
 \begin{equation}
   M(O_t \mid \rho_t, \Theta)
   = \sum_{c=1}^{C} w_c(\rho_t, \Theta) \, M_c(O_t \mid \rho_{t;c}, \Theta_c),
@@ -126,63 +128,182 @@ where $G_{t;c}(\underline{\rho}_{t;c})$ is parameter-free with respect to $\Thet
   w_c(\rho_t, \Theta) = \frac{\alpha_c \, N_c(\rho_{t;c}, \Theta_c) \, G_{t;c}(\underline{\rho}_{t;c})}{\sum_{\tilde c=1}^{C} \alpha_{\tilde c} \, N_{\tilde c}(\rho_{t;\tilde c}, \Theta_{\tilde c}) \, G_{t;\tilde c}(\underline{\rho}_{t;\tilde c})},
   \label{eq:mr}
 \end{equation}
-with $N_c(\rho_{t;c}, \Theta_c) = \int J_c(o, \rho_{t;c} \mid \Theta_c)\,do$ and $M_c = J_c / N_c$.
+with $N_c(\rho_{t;c}, \Theta_c) = \int J_c(o, \rho_{t;c} \mid \Theta_c)\,do$ and $M_c = J_c / N_c$. Table~\ref{tab:regimes} summarizes all four regimes captured by \eqref{eq:joint}--\eqref{eq:mr}.
 
-\paragraph{Per-component mixed factorization (Ruman 2018, Remark~11).}
-Component $c$ factorizes into a joint categorical table over its discrete variables $D_c$ and a chain-rule product of scalar linear-Gaussian regressions over its continuous variables $C_c$:
+\begin{table}[ht]
+\centering\scriptsize
+\setlength{\tabcolsep}{4pt}
+\caption{Master taxonomy of the four unified Mixture Ratio regimes ($U_c = D_c \sqcup C_c$; cell index $m = m_c = \mathrm{cell}(D_{t;c})$ for continuous target, $m_o = r_{d,c}K_0 + o$ for discrete target).}
+\label{tab:regimes}
+\begin{tabular}{@{}*{7}{>{\raggedright\arraybackslash}p{2.18cm}}@{}}
+\toprule
+\textbf{Regime} & \textbf{Joint $J_c$} & \textbf{Marginal $N_c$} & \textbf{Cond.~$M_c$} & \textbf{Posterior} & \textbf{Comp.~$G_{t;c}$} & \textbf{Predictive} \\
+\midrule
+\textbf{Pure discrete}\newline $d_j \in \N_{\ge 2}\;\forall j$ &
+$\Theta_{c,D,m_{O_t}}$\newline (cat.~table) &
+$\sum_{o} \Theta_{c,D,m_o}$ &
+$\Theta_{c,D,m_{O_t}} / N_c$ &
+$\Dir(\alpha)\cdot$\newline $\prod_c \Dir(\Theta_{c,D})$ &
+$\prod_{j\in\underline{S}_c} K_j^{-1}$\newline (uniform) &
+Categorical\newline (Eq.~\ref{eq:pred_disc}) \\[6pt]
+\textbf{Pure continuous}\newline $d_j = \mathrm{cont}\;\forall j$ &
+$\prod_{i=1}^{|C_c|} \Norm_i(\phi_{c,i})$\newline (chain Gaussian) &
+$\prod_{i=2}^{|C_c|} \Norm_i(\phi_{c,i})$\newline (drops $i=1$) &
+$\Norm_1(O_t \mid \rho_{t;c})$ &
+$\Dir(\alpha)\cdot$\newline $\prod_{c,i} \NIG_{c,i}$ &
+$\prod_{j\in\underline{S}_c} q_{t-1}(x_j)$\newline (1D NIG) &
+Dynamic\newline Student-$t$ mix \\[6pt]
+\textbf{Mixed, cont.~$O_t$}\newline $d_0 = \mathrm{cont}$ &
+$\Theta_{c,D,m}\cdot$\newline $\prod_{i=1}^{|C_c|} \Norm_{m,i}(\phi_{c,i})$ &
+$\Theta_{c,D,m}\cdot$\newline $\prod_{i=2}^{|C_c|} \Norm_{m,i}(\phi_{c,i})$ &
+$\Norm_{m,1}(O_t \mid \rho_{t;c})$ &
+$\Dir(\alpha)\prod_c\Dir_c\cdot$\newline $\prod_{m,i}\NIG_{c,m,i}$ &
+$\prod_{\mathrm{disc}} K_j^{-1}\cdot$\newline $\prod_{\mathrm{cont}} q_{t-1}(x_j)$ &
+Dynamic\newline Student-$t$ mix \\[6pt]
+\textbf{Mixed, disc.~$O_t$}\newline $d_0 = K_0$ &
+$\Theta_{c,D,m_{O_t}}\cdot$\newline $\prod_{i=1}^{|C_c|} \Norm_{m_{O_t},i}(\phi_{c,i})$ &
+$\sum_{o}\Theta_{c,D,m_o}\cdot$\newline $\prod_{i=1}^{|C_c|} \Norm_{m_o,i}(\phi_{c,i})$ &
+$J_c / N_c$\newline (Bayesian QDA) &
+$\Dir(\alpha)\prod_c\Dir_c\cdot$\newline $\prod_{m,i}\NIG_{c,m,i}$ &
+$\prod_{\mathrm{disc}} K_j^{-1}\cdot$\newline $\prod_{\mathrm{cont}} q_{t-1}(x_j)$ &
+Categorical\newline (Eq.~\ref{eq:pred_disc}) \\
+\bottomrule
+\end{tabular}
+\par\smallskip\footnotesize Shorthand: $\Norm_{m,i}(\phi_{c,i}) \equiv \Norm(\phi_{t;c,i} \mid \theta_{c,m,i}^\top \tilde\psi_{t;c,i},\, r_{c,m,i})$; sums run over $o \in \{0,\dots,K_0-1\}$.
+\end{table}
+
+\subsection{General Per-Component Mixed Factorization}
+Following Ruman (2018, Remark~11), partition each component's variable subset $U_c$ into its discrete indices $D_c = \{j \in U_c : d_j \in \N_{\ge 2}\}$ and continuous indices $C_c = \{j \in U_c : d_j = \mathrm{cont}\}$, so $U_c = D_c \sqcup C_c$. Let $M_c = \prod_{j\in D_c} K_j$ denote the total number of discrete joint configurations (cells) in component $c$ (with $M_c = 1$ if $D_c = \emptyset$).
+
+Component $c$ models its discrete variables jointly via a categorical probability table $\Theta_{c,D} = (\Theta_{c,D,0},\dots,\Theta_{c,D,M_c-1})$ in the simplex $\Delta^{M_c-1}$ and, \emph{within each discrete cell} $m \in \{0,\dots,M_c-1\}$, models its continuous variables $\phi_c = (x_j)_{j \in C_c}$ via an unconstrained multivariate Gaussian factorized by the probability chain rule into scalar linear-Gaussian regressions:
 \begin{equation}
   J_c(O_t, \rho_{t;c} \mid \Theta_c)
   = \Theta_{c,D,\mathrm{cell}(D_{t;c})}
-    \prod_{i=1}^{|C_c|} \Norm\!\left(\phi_{t;c,i} \,\Big|\, \theta_{c,\mathrm{cell},i}^{\top} \tilde\psi_{t;c,i},\, r_{c,\mathrm{cell},i}\right).
+    \prod_{i=1}^{|C_c|} \Norm\!\left(\phi_{t;c,i} \,\Big|\, \theta_{c,\mathrm{cell}(D_{t;c}),i}^{\top} \tilde\psi_{t;c,i},\, r_{c,\mathrm{cell}(D_{t;c}),i}\right).
   \label{eq:comp_fact}
 \end{equation}
-Two canonical index orderings simplify marginalization and projection:
-\begin{itemize}
-  \item \textbf{Continuous target ($d_0 = \mathrm{cont}$):} $0$ is placed \emph{first} in $C_c$, so $\phi_{c} = (O_t, (x_j)_{j \in S_c^{\mathrm{cont}}})$. Factor $i=1$ models $O_t \mid (\rho_{t;c}^{\mathrm{cont}}, D_{t;c})$ and integrates to $1$ over $O_t \in \R$. Thus $N_c$ comprises $\Theta_{c,D,\mathrm{cell}}$ and factors $i = 2,\dots,|C_c|$ only.
-  \item \textbf{Discrete target ($d_0 = K_0$):} $0$ is placed \emph{last} in $D_c$, so for observed discrete regressors with flat index $r_d$, the $K_0$ candidate cells $\mathrm{cell}_o = r_d K_0 + o$ ($o = 0,\dots,K_0-1$) form a contiguous slice. Every continuous factor $i = 1,\dots,|C_c|$ enters $N_c$, which sums over $o \in \{0,\dots,K_0-1\}$.
-\end{itemize}
-Every continuous factor includes an \emph{explicit intercept} $1$ in its regression vector
+Every continuous factor $i \in \{1,\dots,|C_c|\}$ includes an \emph{explicit intercept} $1$ in its regression vector:
 \[
-  \tilde\psi_{c,i} = [1, \phi_{c,i+1}, \dots, \phi_{c,|C_c|}]^\top \in \R^{p_{c,i}},
-  \qquad p_{c,i} = |C_c| - i + 1,
+  \tilde\psi_{t;c,i} = \big[1,\, \phi_{t;c,i+1},\, \dots,\, \phi_{t;c,|C_c|}\big]^\top \in \R^{p_{c,i}},
+  \qquad p_{c,i} = |C_c| - i + 1.
 \]
-making the chain-rule product equivalent to an unconstrained multivariate Gaussian $\Norm(\mu_{c,\mathrm{cell}}, \Sigma_{c,\mathrm{cell}})$.
+For factor $i = |C_c|$, $\tilde\psi_{t;c,|C_c|} = [1]$, so it models an unconditional scalar Gaussian $\Norm(\mu, r)$. By the chain rule of conditional Gaussians, the product $\prod_{i=1}^{|C_c|}\Norm(\phi_{c,i}\mid \theta_{c,m,i}^\top\tilde\psi_{c,i}, r_{c,m,i})$ is mathematically equivalent to an arbitrary full-covariance multivariate Gaussian $\Norm(\mu_{c,m}, \Sigma_{c,m})$ inside cell $m$—yet decouples into independent scalar conjugate Normal-Inverse-Gamma (NIG) factors.
 
-\paragraph{Feasible conjugate posterior family.}
-Let $M_c = \prod_{j \in D_c} K_j$ ($M_c = 1$ if $D_c = \emptyset$). We evolve the product posterior
+\paragraph{Exact reductions.}
+Two degenerate cases emerge directly from \eqref{eq:comp_fact} with empty products equal to $1$:
+\begin{itemize}
+  \item \textbf{Pure discrete ($C_c = \emptyset$):} The Gaussian product vanishes and $J_c = \Theta_{c,D,\mathrm{cell}(D_{t;c})}$, reducing identically to the discrete MR model (\texttt{DiscreteMixtureRatio}, Kárný \& Ruman 2021).
+  \item \textbf{Pure continuous ($D_c = \emptyset$):} There is a single trivial cell ($M_c = 1$, $\Theta_{c,D,0} \equiv 1$) and $J_c$ becomes a pure chain-rule multivariate Gaussian, reducing identically to \texttt{GaussianMixtureRatio}.
+\end{itemize}
+The unified factory \texttt{MixtureRatio(var\_domains, connections)} automatically dispatches the specialized class when all variables share a type, and \texttt{MixedMixtureRatio} otherwise.
+
+\subsection{Handling Both Output Types (Continuous vs.~Discrete \texorpdfstring{$O_t$}{O\_t})}
+The placement of target index $0$ in the chain ordering makes marginalization $N_c(\rho_{t;c},\Theta_c) = \int J_c(o,\rho_{t;c}\mid\Theta_c)\,do$ exact and closed-form for \emph{both} output types:
+
+\paragraph{Case A: Continuous output ($d_0 = \mathrm{cont}$, $O_t \in \R$).}
+Place index $0$ \emph{first} in $C_c$, so $\phi_{t;c} = (O_t, (x_{t,j})_{j \in S_c^{\mathrm{cont}}})$. Factor $i=1$ then models the conditional regression $O_t \mid (\rho_{t;c}^{\mathrm{cont}}, D_{t;c})$ and integrates to $1$ over $O_t \in \R$. Hence $O_t$ drops out of the marginal analytically:
+\begin{align}
+  N_c(\rho_{t;c}, \Theta_c)
+  &= \Theta_{c,D,m_c} \prod_{i=2}^{|C_c|} \Norm\!\left(\phi_{t;c,i} \,\Big|\, \theta_{c,m_c,i}^\top \tilde\psi_{t;c,i},\, r_{c,m_c,i}\right),
+  \qquad m_c = \mathrm{cell}(D_{t;c}), \\
+  M_c(O_t \mid \rho_{t;c}, \Theta_c)
+  &= \Norm\!\left(O_t \,\Big|\, \theta_{c,m_c,1}^\top \tilde\psi_{t;c,1},\, r_{c,m_c,1}\right).
+\end{align}
+(If $D_c = \emptyset$, omit $\Theta_{c,D,m_c}$ and set $m_c = 0$.) Crucially, factor $i=1$ never enters $H(\rho_t,\Theta)$, so its Bayesian update is purely conjugate within each auxiliary density $\tilde Q_{t;d}$. Marginalizing $\Theta$ yields a \emph{dynamically weighted mixture of Student-$t$ predictive regressions}.
+
+\paragraph{Case B: Discrete output ($d_0 = K_0$, $O_t \in \{0,\dots,K_0-1\}$).}
+Place index $0$ \emph{last} in $D_c$, so for observed discrete regressors $\rho_{t;c}^{\mathrm{disc}}$ with row-major flat index $r_{d,c}$ (with $r_{d,c} = 0$ if $S_c^{\mathrm{disc}} = \emptyset$), the $K_0$ candidate joint cells form a contiguous slice $m_{c,o} = r_{d,c} K_0 + o$ for $o \in \{0,\dots,K_0-1\}$. Inside each candidate class $o$, \emph{every} continuous factor $i = 1,\dots,|C_c|$ depends on the cell index $m_{c,o}$ and therefore enters the marginal sum:
+\begin{align}
+  N_c(\rho_{t;c}, \Theta_c)
+  &= \sum_{o=0}^{K_0-1} \Theta_{c,D,m_{c,o}} \prod_{i=1}^{|C_c|} \Norm\!\left(\phi_{t;c,i} \,\Big|\, \theta_{c,m_{c,o},i}^\top \tilde\psi_{t;c,i},\, r_{c,m_{c,o},i}\right), \\
+  M_c(O_t = o \mid \rho_{t;c}, \Theta_c)
+  &= \frac{\Theta_{c,D,m_{c,o}} \prod_{i=1}^{|C_c|} \Norm\!\left(\phi_{t;c,i} \,\Big|\, \theta_{c,m_{c,o},i}^\top \tilde\psi_{t;c,i},\, r_{c,m_{c,o},i}\right)}{N_c(\rho_{t;c}, \Theta_c)}.
+\end{align}
+Each component $c$ therefore acts as a sparse, full-covariance Bayesian Quadratic Discriminant Analysis (QDA) classifier conditioned on its active discrete regressors, and the mixture ratio dynamically weights components according to how well their class-marginal regressor densities match $\rho_t$. Notably, when $C=1$ and $|C_0| > 0$, the denominator $H(\rho_t,\Theta) = N_1^{-1}$ does \emph{not} cancel (unlike pure discrete or continuous-target single-component models) because it sums over all $K_0$ class-conditional Gaussians.
+
+\subsection{Conjugate Posterior Family and Exact Single-Step Updates}
+We maintain an independent factorized conjugate posterior over all parameters $\Theta = (\alpha, \{\Theta_{c,D}\}, \{\theta_{c,m,i}, r_{c,m,i}\})$:
 \begin{equation}
   P_t(\Theta) = \Dir(\alpha \mid v_t)
   \prod_{c=1}^{C} \left[
     \Dir(\Theta_{c,D} \mid V_{t;c,D})
-    \prod_{m=1}^{M_c} \prod_{i=1}^{|C_c|}
+    \prod_{m=0}^{M_c-1} \prod_{i=1}^{|C_c|}
       \NIG\!\left(\theta_{c,m,i}, r_{c,m,i} \mid \hat\theta_{t;c,m,i}, V_{t;c,m,i}, \nu_{t;c,m,i}, \Lambda_{t;c,m,i}\right)
   \right],
   \label{eq:posterior}
 \end{equation}
-where the Normal-Inverse-Gamma (NIG) density is
+omitting $\Dir(\Theta_{c,D}\mid V_{t;c,D})$ when $D_c = \emptyset$ and the $\NIG$ product when $C_c = \emptyset$. The two conjugate building blocks are:
+
+\paragraph{1. Dirichlet (for weights $\alpha$ and every discrete table $\Theta_{c,D}$).}
+For a $K$-category probability vector $\pi \in \Delta^{K-1}$ with positive concentration vector $v = (v_0,\dots,v_{K-1}) \in \R_{>0}^K$ and total count $A = \sum_{k=0}^{K-1} v_k$:
+\begin{equation}
+  \Dir(\pi \mid v) = \frac{1}{\Be(v)} \prod_{k=0}^{K-1} \pi_k^{v_k - 1},
+  \qquad
+  \Be(v) = \frac{\prod_k \Gamma(v_k)}{\Gamma(A)},
+  \qquad
+  \E[\pi_k] = \frac{v_k}{A},
+  \qquad
+  \E[\ln \pi_k] = \psi(v_k) - \psi(A),
+  \label{eq:dir}
+\end{equation}
+where $\psi(\cdot)$ is the digamma function. Observing category $m$ yields the exact conjugate update $v'_k = v_k + \mathbb{I}[k = m]$ and predictive probability $P(\text{cat} = m \mid v) = v_m / A$.
+
+\paragraph{2. Normal-Inverse-Gamma (for every continuous regression factor $y \mid \psi \sim \Norm(\theta^\top\psi, r)$).}
+For parameter vector $\theta \in \R^p$ and variance $r > 0$, with sufficient statistics $(\hat\theta \in \R^p,\, V_\psi \in \R^{p\times p}\succ 0,\, \nu > 0,\, \Lambda > 0)$:
 \begin{align}
-  P(\theta, r \mid \hat\theta, V_\psi, \nu, \Lambda)
+  \NIG(\theta, r \mid \hat\theta, V_\psi, \nu, \Lambda)
   &= \frac{r^{-(\nu + p + 2)/2}}{N(\nu, \Lambda, V_\psi)}
      \exp\!\left(-\frac{1}{2r}\left[(\theta - \hat\theta)^\top V_\psi (\theta - \hat\theta) + \Lambda\right]\right), \nonumber \\
   N(\nu,\Lambda,V_\psi)
   &= \frac{(2\pi)^{p/2} (\Lambda/2)^{-\nu/2} \Gamma(\nu/2)}{|V_\psi|^{1/2}}.
   \label{eq:nig}
 \end{align}
-Under this parameterization, $\E[1/r] = \nu/\Lambda$, $\E[r] = \Lambda/(\nu-2)$ ($\nu > 2$), and the predictive density for a single factor is the exact Student-$t$ distribution
-\[
-  t_\nu\!\left(\hat\theta^\top\tilde\psi,\; \frac{\Lambda}{\nu}\big(1 + \tilde\psi^\top V_\psi^{-1}\tilde\psi\big)\right).
-\]
+This corresponds to $r \sim \IG(\nu/2, \Lambda/2)$ (equivalently precision $\tau = 1/r \sim \operatorname{Gamma}(\nu/2, \Lambda/2)$) and $\theta \mid r \sim \Norm(\hat\theta, r V_\psi^{-1})$. Key moments and the exact predictive distribution are:
+\begin{equation}
+  \E[\tau] = \E[1/r] = \frac{\nu}{\Lambda}, \qquad
+  \E[r] = \frac{\Lambda}{\nu-2}\;(\nu > 2), \qquad
+  \E[\ln r] = \ln(\Lambda/2) - \psi(\nu/2),
+\end{equation}
+\begin{equation}
+  p(y \mid \psi, \hat\theta, V_\psi, \nu, \Lambda)
+  = t_\nu\!\left(y \;\middle|\; \hat\theta^\top\psi,\; \frac{\Lambda}{\nu}\big(1 + \psi^\top V_\psi^{-1}\psi\big)\right).
+  \label{eq:nig_pred}
+\end{equation}
+Given a new pair $(y, \psi)$, let $k = V_\psi^{-1}\psi$ (solved via Cholesky factorization), $q = \psi^\top k \ge 0$, and prediction residual $e = y - \hat\theta^\top\psi$. The \emph{exact rank-1 conjugate update} is:
+\begin{equation}
+  V'_\psi = V_\psi + \psi\psi^\top, \qquad
+  \hat\theta' = \hat\theta + \frac{e}{1 + q}\,k, \qquad
+  \Lambda' = \Lambda + \frac{e^2}{1 + q}, \qquad
+  \nu' = \nu + 1.
+  \label{eq:nig_conj}
+\end{equation}
 
-\paragraph{Exact specializations.}
-When all $d_j \in \N_{\ge 2}$, \eqref{eq:comp_fact}--\eqref{eq:posterior} reduce identically to the pure discrete MR model (\texttt{DiscreteMixtureRatio}). When all $d_j = \mathrm{cont}$, they reduce identically to the factorized Gaussian/NIG MR model (\texttt{GaussianMixtureRatio}). The unified factory \texttt{MixtureRatio} dispatches the specialized class automatically from \texttt{var\_domains}.
+\subsection{Worked Mini-Example: Mixed Regressors with Both Output Types}
+Consider $d = 3$ regressors—one discrete $x_1 \in \{0,1,2\}$ ($d_1 = 3$) and two continuous $x_2, x_3 \in \R$ ($d_2 = d_3 = \mathrm{cont}$)—with two sparse components $U_1 = \{0,1,2\}$ and $U_2 = \{0,1,3\}$. Their complements are $\underline{S}_1 = \{3\}$ and $\underline{S}_2 = \{2\}$ (both continuous).
+\begin{itemize}
+  \item \textbf{Continuous target ($d_0 = \mathrm{cont}$):} Component~1 has $D_1 = \{1\}$ ($M_1 = 3$ cells), $C_1 = (0, 2)$, and models
+  $J_1 = \Theta_{1,D,x_1}\,\Norm(O_t \mid \theta_{1,x_1,1}^\top [1, x_2], r_{1,x_1,1})\,\Norm(x_2 \mid \theta_{1,x_1,2}, r_{1,x_1,2})$,
+  so $N_1 = \Theta_{1,D,x_1}\,\Norm(x_2 \mid \theta_{1,x_1,2}, r_{1,x_1,2})$ and $G_{t;1} = q_{t-1}(x_3)$. Component~2 is symmetric with $x_3$ replacing $x_2$ and $G_{t;2} = q_{t-1}(x_2)$.
+  \item \textbf{Binary target ($d_0 = 2$):} Component~1 has $D_1 = (1, 0)$ ($M_1 = 6$ cells indexed by $2x_1 + o$), $C_1 = (2)$, and models
+  $J_1 = \Theta_{1,D,2x_1+o}\,\Norm(x_2 \mid \mu_{1,2x_1+o}, r_{1,2x_1+o})$,
+  so $N_1 = \sum_{o=0}^{1}\Theta_{1,D,2x_1+o}\,\Norm(x_2 \mid \mu_{1,2x_1+o}, r_{1,2x_1+o})$ and $G_{t;1} = q_{t-1}(x_3)$. Component~2 again swaps $x_2$ and $x_3$.
+\end{itemize}
+Notice that if $U_1$ had also omitted $x_1$ (making $D_1 = \emptyset$ while $D_2 = \{1\}$), the discrete complement $G_{t;1}$ would multiply by $K_1^{-1} = 1/3$ automatically.
 
 % ============================================================================
 \section{The Complement Problem \texorpdfstring{$G_{t;c}(\underline{\rho}_{t;c})$}{G\_c(rho\_\{t;-c\})}}
 % ============================================================================
 
-For discrete complements $\underline{\rho}_{t;c}$, the uniform mass $G_c(\underline{\rho}_{t;c}) = \prod_{j \in \underline{S}_c} K_j^{-1}$ is proper, parameter-free, and invariant to label permutations. On $\R^{|\underline{S}_c^{\mathrm{cont}}|}$, no proper uniform density exists.
+Because component $c$ models only its active regressors $S_c$, the joint density \eqref{eq:joint} requires a parameter-free complement density $G_{t;c}(\underline{\rho}_{t;c})$ over the omitted regressors $\underline{S}_c = \underline{S}_c^{\mathrm{disc}} \sqcup \underline{S}_c^{\mathrm{cont}}$ so that every summand lives on the exact same joint sample space.
 
-\subsection{Why a ``Very Flat Gaussian'' Fails}
+\subsection{Discrete Complements}
+For any omitted discrete regressor $j \in \underline{S}_c^{\mathrm{disc}}$ with cardinality $K_j \in \N_{\ge 2}$, the discrete uniform distribution $1/K_j$ is proper ($\sum_{x_j=0}^{K_j-1} K_j^{-1} = 1$), contains zero free parameters, and is invariant to label permutations. Hence for pure discrete models,
+\[
+  G_c(\underline{\rho}_{t;c}^{\mathrm{disc}}) = \prod_{j \in \underline{S}_c^{\mathrm{disc}}} \frac{1}{K_j} = \frac{1}{|\underline{\rho}_c|},
+\]
+recovering Paper C (Eq.~4) exactly. On $\R^{|\underline{S}_c^{\mathrm{cont}}|}$, however, no proper uniform density exists.
+
+\subsection{Why a ``Very Flat Gaussian'' Fails for Continuous Complements}
 Setting $G_c(\underline{\rho}_{t;c}^{\mathrm{cont}}) = \Norm(\underline{\rho}_{t;c}^{\mathrm{cont}} \mid \mu_0, \sigma_0^2 I)$ fails in three distinct ways:
 \begin{enumerate}
   \item \textbf{Bartlett--Lindley dimensional collapse:} If $|S_{c_1}^{\mathrm{cont}}| = d_1 < d_2 = |S_{c_2}^{\mathrm{cont}}|$, then
@@ -200,11 +321,29 @@ Setting $G_c(\underline{\rho}_{t;c}^{\mathrm{cont}}) = \Norm(\underline{\rho}_{t
   whenever operating points are non-zero or drift.
 \end{enumerate}
 
-\subsection{Causal Shared 1D Reference Marginal}
-For each continuous regressor $j \in \{1,\dots,d\}$, maintain a strictly causal 1D conjugate NIG tracker $q_{t-1}(x_j)$ summarizing $D^{t-1}$ with four scalars $(n_j, \nu_j, \mu_j, \Lambda_j)$. On step $t$ (strictly before updating $q$), evaluate its predictive density $q_{t-1}(x_{t,j})$ as either the matched Gaussian $\Norm(\mu_j, \frac{\Lambda_j}{\nu_j-2}(1 + n_j^{-1}))$ or the exact Student-$t$ $t_{\nu_j}(\mu_j, \frac{\Lambda_j}{\nu_j}(1 + n_j^{-1}))$.
+\subsection{Hybrid Causal Shared 1D Reference Marginal}
+For each continuous regressor $j \in \{1,\dots,d\}$, we maintain a strictly causal 1D conjugate NIG tracker $q_{t-1}(x_j)$ (\texttt{OnlineScalarMarginal}) summarizing $D^{t-1}$ with four scalars $(n_j, \nu_j, \mu_j, \Lambda_j)$:
+\begin{itemize}
+  \item \textbf{Causal predictive evaluation (strictly before updating $q$):}
+  \begin{equation}
+    q_{t-1}(x_{t,j}) =
+    \begin{cases}
+      \Norm\!\left(x_{t,j} \;\middle|\; \mu_j,\; \dfrac{\Lambda_j}{\nu_j - 2}\big(1 + n_j^{-1}\big)\right) & \text{(variance-matched Gaussian)}, \\[8pt]
+      t_{\nu_j}\!\left(x_{t,j} \;\middle|\; \mu_j,\; \dfrac{\Lambda_j}{\nu_j}\big(1 + n_j^{-1}\big)\right) & \text{(exact Student-$t$)}.
+    \end{cases}
+  \end{equation}
+  \item \textbf{Causal 1D conjugate update (after step $t$'s MR prediction and update):} On the very first observation ($t=1$), anchor $\mu_j \leftarrow x_{1,j}$, $n_j \leftarrow 1$, $\nu_j \leftarrow \max(\nu_j, 4)$ to prevent extreme initial $z$-scores on shifted scales. For $t \ge 2$, let $\delta = x_{t,j} - \mu_j$:
+  \begin{equation}
+    n_j' = n_j + 1, \qquad
+    \mu_j' = \mu_j + \frac{\delta}{n_j'}, \qquad
+    \Lambda_j' = \Lambda_j + \frac{n_j}{n_j'}\delta^2, \qquad
+    \nu_j' = \nu_j + 1.
+  \end{equation}
+\end{itemize}
+Combining the discrete uniform complement and the causal 1D continuous marginals yields a single unified complement that handles all four regimes simultaneously:
 
 \begin{proposition}[Affine-Invariant Mixed Complement]
-Define the complement density
+Define the hybrid complement density
 \begin{equation}
   G_{t;c}(\underline{\rho}_{t;c})
   \equiv \left(\prod_{j \in \underline{S}_c^{\mathrm{disc}}} \frac{1}{K_j}\right)
@@ -233,26 +372,56 @@ Properties (1)--(3) and (5) follow immediately from $\int q_{t-1}(x_j)\,dx_j = 1
 \end{proof}
 
 % ============================================================================
-\section{Kerridge Projection \& Natural-Precision Taylor Expansion}
+\section{Bayes' Rule, Kerridge Projection, and Natural-Precision Taylor}
 % ============================================================================
 
-After observing $(O_t, \rho_t)$, exact Bayes' rule produces $\tilde P_t(\Theta) \propto H(\rho_t, \Theta) \sum_{d=1}^{C} \beta_{t;d} \tilde Q_{t;d}(\Theta)$, where each $\tilde Q_{t;d}(\Theta)$ is a product of conjugate Dirichlet and NIG factors with \emph{only component $d$} updated by the current observation (components $c \ne d$ remain equal to $P_{t-1}$ and are cached). Projecting $\tilde P_t$ onto the product family \eqref{eq:posterior} minimizes Kerridge's inaccuracy $\Kerr(\tilde P_t \| \hat P_t)$ (Paper C, Eqs.~19--24), decoupling into independent projections for $\alpha$, each $\Theta_{c,D}$, and each NIG factor $(c,m,i)$.
-
-\subsection{Log-Space Evaluation of \texorpdfstring{$H$}{H} and Normalized Weights}
-To prevent overflow/underflow at arbitrary scales, evaluate all log-terms relative to $\ln G_{t;c}^{\mathrm{rel}}$:
+\subsection{Exact One-Step Bayesian Update and Why Conjugacy Breaks}
+Given prior $P_{t-1}(\Theta)$ in the product family \eqref{eq:posterior} and a new observation $(O_t, \rho_t)$, exact Bayes' rule multiplies $P_{t-1}(\Theta)$ by the conditional likelihood \eqref{eq:mr}:
+\begin{equation}
+  \tilde P_t(\Theta)
+  \propto P_{t-1}(\Theta)\,M(O_t \mid \rho_t, \Theta)
+  = \underbrace{\left(\sum_{c=1}^{C} \alpha_c N_c(\rho_{t;c},\Theta_c) G_{t;c}(\underline{\rho}_{t;c})\right)^{-1}}_{H(\rho_t, \Theta)}
+    \sum_{d=1}^{C} \beta_{t;d}\,\tilde Q_{t;d}(\Theta).
+  \label{eq:exact_bayes}
+\end{equation}
+Because $J_d(O_t, \rho_{t;d}\mid\Theta_d)$ belongs to the exponential family, absorbing $\alpha_d J_d(O_t,\rho_{t;d}\mid\Theta_d)$ into $P_{t-1}(\Theta)$ produces a \emph{closed-form conjugate auxiliary posterior} $\tilde Q_{t;d}(\Theta)$ in the exact same product family \eqref{eq:posterior}, obtained by:
 \begin{itemize}
-  \item \textbf{Continuous target:} Let $m_c = \mathrm{cell}(D_{t;c})$. For each auxiliary index $d \in \{1,\dots,C\}$,
+  \item incrementing $\tilde v^{(d)} = v_{t-1} + e_d$ (adding $1$ to component $d$'s weight count),
+  \item applying the exact Dirichlet update $\tilde V_{t;d,D} = V_{t-1;d,D} + e_{m_d}$ at component $d$'s observed discrete cell $m_d$ (if $D_d \ne \emptyset$),
+  \item applying the exact rank-1 conjugate NIG update \eqref{eq:nig_conj} to every continuous factor $i = 1,\dots,|C_d|$ in cell $m_d$ of component $d$ (if $C_d \ne \emptyset$), and
+  \item leaving \emph{every factor of all other components $c \ne d$ completely unchanged} (cached from $P_{t-1}$).
+\end{itemize}
+The exact auxiliary marginal likelihood factor is
+\begin{equation}
+  \beta_{t;d}
+  = \underbrace{\frac{v_{t-1,d}}{\sum_c v_{t-1,c}}}_{\bar\alpha_d}
+    \,G_{t;d}(\underline{\rho}_{t;d})
+    \,\underbrace{\int P_{t-1}(\Theta_d)\,J_d(O_t, \rho_{t;d}\mid\Theta_d)\,d\Theta_d}_{\text{discrete predictive }\times\;\prod_{i=1}^{|C_d|} t_{\nu_{d,m_d,i}}(\phi_{t;d,i})}.
+  \label{eq:beta}
+\end{equation}
+Equation~\eqref{eq:exact_bayes} reveals why exact conjugacy fails: without $H(\rho_t,\Theta)$, $\tilde P_t$ would be a finite mixture of conjugate densities $\tilde Q_{t;d}$; the inverse denominator $H(\rho_t,\Theta)$ couples all $C$ components (and, for discrete targets, couples all $K_0$ candidate cells). Projecting $\tilde P_t$ back onto the product family \eqref{eq:posterior} minimizes Kerridge's inaccuracy $\Kerr(\tilde P_t \| \hat P_t)$ (Paper C, Eqs.~19--24), decoupling into independent moment-matching projections for $\alpha$, each $\Theta_{c,D}$, and each NIG factor $(c,m,i)$.
+
+\subsection{Log-Space Evaluation of \texorpdfstring{$H$}{H}, Weights, and Predictive Distributions}
+To prevent overflow/underflow at arbitrary scales, evaluate all log-terms relative to $\ln G_{t;c}^{\mathrm{rel}}$ from \eqref{eq:comp_rel}:
+\begin{itemize}
+  \item \textbf{Continuous target ($d_0 = \mathrm{cont}$):} Let $m_c = \mathrm{cell}(D_{t;c})$. For each auxiliary index $d \in \{1,\dots,C\}$,
   \begin{equation}
     \ell_c^{(d)} = \ln \tilde\alpha_c^{(d)} + \ln G_{t;c}^{\mathrm{rel}} + \ln \tilde\Theta_{c,D,m_c}^{(d)}
-      + \sum_{i=2}^{|C_c|} \ln \Norm\!\left(\phi_{t;c,i} \,\Big|\, \tilde\theta_{c,m_c,i}^{(d)\top} \tilde\psi_{t;c,i},\, (\tilde\tau_{c,m_c,i}^{(d)})^{-1}\right).
+      + \sum_{i=2}^{|C_c|} \ln \Norm\!\left(\phi_{t;c,i} \,\Big|\, \tilde\theta_{c,m_c,i}^{(d)\top} \tilde\psi_{t;c,i},\, (\tilde\tau_{c,m_c,i}^{(d)})^{-1}\right),
     \label{eq:ell_cont}
   \end{equation}
-  Then $\ln H_d = -\lse_c(\ell_c^{(d)})$, $\tilde w_{d,c} = \exp(\ell_c^{(d)} + \ln H_d)$, and $w_d = \softmax_d(\ln\gamma_{t;d} + \ln H_d)$, where $\ln\gamma_{t;d}$ sums $\ln\bar\alpha_d$, $\ln G_{t;d}^{\mathrm{rel}}$, $\ln(\text{discrete predictive})$, and exact Student-$t$ predictive log-pdfs over $i=1,\dots,|C_d|$.
-  \item \textbf{Discrete target ($K_0$ outcomes):} Candidate cells are $m_{c,o} = r_{d,c} K_0 + o$ ($o=0,\dots,K_0-1$) and all continuous factors $i=1,\dots,|C_c|$ enter $\ell_{c,o}^{(d)}$. Flattening over $(c,o)$ gives $\ln H_d = -\lse_{c,o}(\ell_{c,o}^{(d)})$, $\tilde w_{d,c,o} = \exp(\ell_{c,o}^{(d)} + \ln H_d)$, and $\tilde w_{d,c} = \sum_{o=0}^{K_0-1} \tilde w_{d,c,o}$. Note that for a single mixed component ($C=1, |C_0|>0$), $H$ does \emph{not} cancel because the denominator still sums over $o=0,\dots,K_0-1$.
+  where $\tilde\alpha_c^{(d)} = \tilde v_c^{(d)} / \sum_j \tilde v_j^{(d)}$, $\tilde\Theta_{c,D,m_c}^{(d)} = \tilde V_{c,D,m_c}^{(d)} / \sum_j \tilde V_{c,D,j}^{(d)}$, and $\tilde\tau = \tilde\nu/\tilde\Lambda$. Then $\ln H_d = -\lse_c(\ell_c^{(d)})$, $\tilde w_{d,c} = \exp(\ell_c^{(d)} + \ln H_d)$, and $w_d = \softmax_d(\ln\gamma_{t;d} + \ln H_d)$, where $\ln\gamma_{t;d} = \ln\beta_{t;d} - \sum_{j:\mathrm{cont}}\ln q_{t-1}(x_{t,j}) + \sum_{j:\mathrm{disc}}\ln K_j$. The causal predictive density for $O_t$ evaluates the same formula using only the regressor factors ($i \ge 2$) to form dynamic weights $w_c^{\mathrm{pred}}$, returning the Student-$t$ mixture $\sum_{c=1}^{C} w_c^{\mathrm{pred}}\,t_{\nu_{c,m_c,1}}(O_t \mid \hat\theta_{c,m_c,1}^\top\tilde\psi_{c,1}, s_{c,m_c,1}^2)$.
+
+  \item \textbf{Discrete target ($d_0 = K_0$):} Candidate cells are $m_{c,o} = r_{d,c} K_0 + o$ ($o=0,\dots,K_0-1$) and \emph{all} continuous factors $i=1,\dots,|C_c|$ enter $\ell_{c,o}^{(d)}$. Flattening over $(c,o)$ gives $\ln H_d = -\lse_{c,o}(\ell_{c,o}^{(d)})$, $\tilde w_{d,c,o} = \exp(\ell_{c,o}^{(d)} + \ln H_d)$, and $\tilde w_{d,c} = \sum_{o=0}^{K_0-1} \tilde w_{d,c,o}$. Note that under auxiliary $\tilde Q_{t;d,o}$ for candidate outcome $o$, the total count of component $d$'s Dirichlet table increases by $1$, so non-observed cells $o' \ne o$ of component $d$ carry the exact shift $\ln\!\big(V_{s,d} / (V_{s,d}+1)\big)$ where $V_{s,d} = \sum_j V_{t-1;d,D,j}$. The Bayesian causal predictive distribution (Paper C, Eq.~29) evaluates $\ln\gamma_{t;d,o}$ and $\ln H_{d,o}$ for each candidate pair $(d,o)$ and returns
+  \begin{equation}
+    P(O_t = o \mid \rho_t, D^{t-1})
+    = \softmax_o\!\left(\lse_{d=1}^{C}\big(\ln\gamma_{t;d,o} + \ln H_{d,o}\big)\right).
+    \label{eq:pred_disc}
+  \end{equation}
 \end{itemize}
 
 \subsection{Dirichlet Projections and \texorpdfstring{$O(K)$}{O(K)} Sherman--Morrison Solver}
-For a Dirichlet factor $v$ with sum $A = \sum_k v_k$, the Kerridge projection solves $\psi(\hat v_k) - \psi(\sum_j \hat v_j) = r_k$, where $r_k = r_{0,k} + \Delta r_k$. The exact first-order Taylor terms from $\partial H/\partial \alpha$ and $\partial H/\partial \Theta_{c,D}$ (using $\Cov(X_j, \ln X_k) = (\delta_{jk} - \tilde X_j)/A$) are:
+For any Dirichlet factor with parameter $v$ and sum $A = \sum_k v_k$, minimizing Kerridge inaccuracy yields $\psi(\hat v_k) - \psi(\sum_j \hat v_j) = r_k$, where $r_k = \E_{\tilde P_t}[\ln \pi_k] = r_{0,k} + \Delta r_k$. The exact first-order Taylor terms from $\partial H/\partial \alpha$ and $\partial H/\partial \Theta_{c,D}$ (using $\Cov(X_j, \ln X_k) = (\delta_{jk} - \tilde X_j)/A$) are:
 \begin{align}
   \Delta r_{\alpha, c} &= \frac{1}{A_\alpha + 1} \sum_{d=1}^{C} w_d \left(1 - \frac{\tilde w_{d,c}}{\tilde\alpha_c^{(d)}}\right), \\
   \Delta r_{c,D,j} &= \sum_{d=1}^{C} \frac{w_d}{A_{c,D}^{(d)}} \left(\tilde w_{d,c} - \sum_{o \in \mathcal{O}} \mathbb{I}[j = m_{c,o}] \frac{\tilde w_{d,c,o}}{\tilde\Theta_{c,D,m_{c,o}}^{(d)}}\right),
