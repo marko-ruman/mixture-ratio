@@ -76,15 +76,49 @@ Consider a sequential data stream of target observations $O_t$ and regression ve
 \]
 where $d_j = K_j \in \N_{\ge 2}$ denotes a discrete variable on $\{0,\dots,K_j-1\}$ and $d_j = \mathrm{cont}$ denotes a real-valued variable on $\R$.
 
+\begin{table}[ht]
+\centering\footnotesize
+\caption{Summary of notation used throughout this note.}
+\label{tab:notation}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Symbol & Meaning \\
+\midrule
+$O_t, \rho_t = (x_{t,1},\dots,x_{t,d})$ & Target observation and $d$-dimensional regression vector at step $t$ \\
+$U_c,\, S_c = U_c\setminus\{0\},\, \underline{S}_c$ & Variable subset, active regressors, and complement regressors of component $c$ \\
+$D_c,\, C_c$ & Discrete and continuous index partitions of $U_c$ ($S_c = S_c^{\mathrm{disc}}\sqcup S_c^{\mathrm{cont}}$) \\
+$\alpha = (\alpha_1,\dots,\alpha_C) \in \Delta^{C-1}$ & Joint-mixture component weights (posterior: $\Dir(\alpha \mid v_t)$) \\
+$\Theta_{c,D},\, V_{t;c,D}$ & Discrete joint probability table of component $c$ and its Dirichlet statistic \\
+$(\theta_{c,m,i}, r_{c,m,i}),\, \tau = 1/r$ & Linear-Gaussian factor parameters in cell $m$, variance $r$, and natural precision $\tau$ \\
+$(\hat\theta, V_\psi, \nu, \Lambda)$ & Sufficient statistics of a single conjugate $\NIG$ factor (Eq.~\ref{eq:nig}) \\
+$N_c(\rho_{t;c}, \Theta_c),\, G_{t;c}(\underline{\rho}_{t;c})$ & Marginal over $O_t$ of component $c$ and parameter-free complement density \\
+$H(\rho_t, \Theta)$ & Inverse mixture-ratio denominator $\big(\sum_c \alpha_c N_c G_{t;c}\big)^{-1}$ \\
+$\tilde Q_{t;d}(\Theta),\, \tilde w_{d,c},\, w_d$ & Auxiliary conjugate density, inner denominator weights, and posterior component weights \\
+$q_{t-1}(x_j)$ & Causal 1D reference marginal density for continuous regressor $j$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Why a ratio of mixtures?}
+A standard finite mixture of \emph{conditional} models, $S(O_t \mid \rho_t) = \sum_c \alpha_c M_c(O_t \mid \rho_{t;c})$, holds the weights $\alpha_c$ constant across all regressors $\rho_t$: conditioning does \emph{not} preserve the mixture form. By contrast, taking a finite mixture over the \emph{joint} space $(O_t, \rho_t)$ and conditioning on $\rho_t$ yields
+\[
+  M(O_t \mid \rho_t, \Theta)
+  = \frac{J(O_t, \rho_t \mid \Theta)}{\int J(o, \rho_t \mid \Theta)\,do}
+  = \sum_{c=1}^{C}
+    \underbrace{\frac{\alpha_c N_c(\rho_{t;c}, \Theta_c) G_{t;c}(\underline{\rho}_{t;c})}{\sum_{\tilde c} \alpha_{\tilde c} N_{\tilde c}(\rho_{t;\tilde c}, \Theta_{\tilde c}) G_{t;\tilde c}(\underline{\rho}_{t;\tilde c})}}_{w_c(\rho_t,\Theta)}
+    \underbrace{\frac{J_c(O_t, \rho_{t;c} \mid \Theta_c)}{N_c(\rho_{t;c}, \Theta_c)}}_{M_c(O_t \mid \rho_{t;c}, \Theta_c)}.
+\]
+The resulting weights $w_c(\rho_t, \Theta)$ depend dynamically on $\rho_t$—automatically boosting whichever component best explains the \emph{current regressor context}—with zero extra gating parameters.
+
 \paragraph{Ratio of finite joint mixtures.}
-With $C = |c|$ components, each component $c \in \{1,\dots,C\}$ models a variable subset $U_c \subseteq \{0,\dots,d\}$ containing the target $0$. Write $S_c = U_c \setminus \{0\}$ for its active regressor indices, $\rho_{t;c} = (x_{t,j})_{j \in S_c}$, and $\underline{\rho}_{t;c} = (x_{t,j})_{j \in \underline{S}_c}$ for the complement $\underline{S}_c = \{1,\dots,d\} \setminus S_c$. The joint model is
+With $C = |c|$ components, each component $c \in \{1,\dots,C\}$ models $U_c \subseteq \{0,\dots,d\}$ with $0 \in U_c$. Write $\rho_{t;c} = (x_{t,j})_{j \in S_c}$ and $\underline{\rho}_{t;c} = (x_{t,j})_{j \in \underline{S}_c}$ where $\underline{S}_c = \{1,\dots,d\} \setminus S_c$. The joint model is
 \begin{equation}
   J(O_t, \rho_t \mid \Theta)
   = \sum_{c=1}^{C} \alpha_c \, J_c(O_t, \rho_{t;c} \mid \Theta_c) \, G_{t;c}(\underline{\rho}_{t;c}),
   \qquad \alpha \in \Delta^{C-1},
   \label{eq:joint}
 \end{equation}
-where $G_{t;c}(\underline{\rho}_{t;c})$ is parameter-free with respect to $\Theta = (\alpha, (\Theta_c)_{c=1}^C)$. Conditioning on $\rho_t$ yields the Mixture Ratio predictor
+where $G_{t;c}(\underline{\rho}_{t;c})$ is parameter-free with respect to $\Theta = (\alpha, (\Theta_c)_{c=1}^C)$. This induces the conditional Mixture Ratio predictor
 \begin{equation}
   M(O_t \mid \rho_t, \Theta)
   = \sum_{c=1}^{C} w_c(\rho_t, \Theta) \, M_c(O_t \mid \rho_{t;c}, \Theta_c),
@@ -92,22 +126,27 @@ where $G_{t;c}(\underline{\rho}_{t;c})$ is parameter-free with respect to $\Thet
   w_c(\rho_t, \Theta) = \frac{\alpha_c \, N_c(\rho_{t;c}, \Theta_c) \, G_{t;c}(\underline{\rho}_{t;c})}{\sum_{\tilde c=1}^{C} \alpha_{\tilde c} \, N_{\tilde c}(\rho_{t;\tilde c}, \Theta_{\tilde c}) \, G_{t;\tilde c}(\underline{\rho}_{t;\tilde c})},
   \label{eq:mr}
 \end{equation}
-with $N_c(\rho_{t;c}, \Theta_c) = \int J_c(o, \rho_{t;c} \mid \Theta_c)\,do$ and $M_c = J_c / N_c$. No extra gating parameters are introduced.
+with $N_c(\rho_{t;c}, \Theta_c) = \int J_c(o, \rho_{t;c} \mid \Theta_c)\,do$ and $M_c = J_c / N_c$.
 
 \paragraph{Per-component mixed factorization (Ruman 2018, Remark~11).}
-Partition $U_c$ into its discrete indices $D_c$ and continuous indices $C_c$, and split $S_c = S_c^{\mathrm{disc}} \sqcup S_c^{\mathrm{cont}}$. Component $c$ factorizes as
+Component $c$ factorizes into a joint categorical table over its discrete variables $D_c$ and a chain-rule product of scalar linear-Gaussian regressions over its continuous variables $C_c$:
 \begin{equation}
   J_c(O_t, \rho_{t;c} \mid \Theta_c)
   = \Theta_{c,D,\mathrm{cell}(D_{t;c})}
     \prod_{i=1}^{|C_c|} \Norm\!\left(\phi_{t;c,i} \,\Big|\, \theta_{c,\mathrm{cell},i}^{\top} \tilde\psi_{t;c,i},\, r_{c,\mathrm{cell},i}\right).
   \label{eq:comp_fact}
 \end{equation}
-Two canonical index orderings simplify both marginalization and projection:
+Two canonical index orderings simplify marginalization and projection:
 \begin{itemize}
   \item \textbf{Continuous target ($d_0 = \mathrm{cont}$):} $0$ is placed \emph{first} in $C_c$, so $\phi_{c} = (O_t, (x_j)_{j \in S_c^{\mathrm{cont}}})$. Factor $i=1$ models $O_t \mid (\rho_{t;c}^{\mathrm{cont}}, D_{t;c})$ and integrates to $1$ over $O_t \in \R$. Thus $N_c$ comprises $\Theta_{c,D,\mathrm{cell}}$ and factors $i = 2,\dots,|C_c|$ only.
   \item \textbf{Discrete target ($d_0 = K_0$):} $0$ is placed \emph{last} in $D_c$, so for observed discrete regressors with flat index $r_d$, the $K_0$ candidate cells $\mathrm{cell}_o = r_d K_0 + o$ ($o = 0,\dots,K_0-1$) form a contiguous slice. Every continuous factor $i = 1,\dots,|C_c|$ enters $N_c$, which sums over $o \in \{0,\dots,K_0-1\}$.
 \end{itemize}
-In both cases, every continuous factor uses an \emph{explicit intercept} $1$ in its regression vector $\tilde\psi_{c,i} = [1, \phi_{c,i+1}, \dots, \phi_{c,|C_c|}]^\top \in \R^{p_{c,i}}$ ($p_{c,i} = |C_c| - i + 1$), making the chain-rule product equivalent to an unconstrained multivariate Gaussian $\Norm(\mu_{c,\mathrm{cell}}, \Sigma_{c,\mathrm{cell}})$.
+Every continuous factor includes an \emph{explicit intercept} $1$ in its regression vector
+\[
+  \tilde\psi_{c,i} = [1, \phi_{c,i+1}, \dots, \phi_{c,|C_c|}]^\top \in \R^{p_{c,i}},
+  \qquad p_{c,i} = |C_c| - i + 1,
+\]
+making the chain-rule product equivalent to an unconstrained multivariate Gaussian $\Norm(\mu_{c,\mathrm{cell}}, \Sigma_{c,\mathrm{cell}})$.
 
 \paragraph{Feasible conjugate posterior family.}
 Let $M_c = \prod_{j \in D_c} K_j$ ($M_c = 1$ if $D_c = \emptyset$). We evolve the product posterior
@@ -115,7 +154,8 @@ Let $M_c = \prod_{j \in D_c} K_j$ ($M_c = 1$ if $D_c = \emptyset$). We evolve th
   P_t(\Theta) = \Dir(\alpha \mid v_t)
   \prod_{c=1}^{C} \left[
     \Dir(\Theta_{c,D} \mid V_{t;c,D})
-    \prod_{m=1}^{M_c} \prod_{i=1}^{|C_c|} \NIG\!\left(\theta_{c,m,i}, r_{c,m,i} \,\Big|\, \hat\theta_{t;c,m,i},\, V_{t;c,m,i},\, \nu_{t;c,m,i},\, \Lambda_{t;c,m,i}\right)
+    \prod_{m=1}^{M_c} \prod_{i=1}^{|C_c|}
+      \NIG\!\left(\theta_{c,m,i}, r_{c,m,i} \mid \hat\theta_{t;c,m,i}, V_{t;c,m,i}, \nu_{t;c,m,i}, \Lambda_{t;c,m,i}\right)
   \right],
   \label{eq:posterior}
 \end{equation}
@@ -128,10 +168,13 @@ where the Normal-Inverse-Gamma (NIG) density is
   &= \frac{(2\pi)^{p/2} (\Lambda/2)^{-\nu/2} \Gamma(\nu/2)}{|V_\psi|^{1/2}}.
   \label{eq:nig}
 \end{align}
-Under this parameterization, $\E[1/r] = \nu/\Lambda$, $\E[r] = \Lambda/(\nu-2)$ ($\nu > 2$), and the predictive density for a single factor is the exact Student-$t$ distribution $t_\nu(\hat\theta^\top\tilde\psi,\, (\Lambda/\nu)(1 + \tilde\psi^\top V_\psi^{-1}\tilde\psi))$.
+Under this parameterization, $\E[1/r] = \nu/\Lambda$, $\E[r] = \Lambda/(\nu-2)$ ($\nu > 2$), and the predictive density for a single factor is the exact Student-$t$ distribution
+\[
+  t_\nu\!\left(\hat\theta^\top\tilde\psi,\; \frac{\Lambda}{\nu}\big(1 + \tilde\psi^\top V_\psi^{-1}\tilde\psi\big)\right).
+\]
 
 \paragraph{Exact specializations.}
-When all $d_j \in \N_{\ge 2}$, \eqref{eq:comp_fact}--\eqref{eq:posterior} reduce identically to the pure discrete MR model (\texttt{Discrete\-Mixture\-Ratio}). When all $d_j = \mathrm{cont}$, they reduce identically to the factorized Gaussian/NIG MR model (\texttt{Gaussian\-Mixture\-Ratio}). The unified factory \texttt{MixtureRatio(var\_domains, connections)} dispatches the specialized class automatically.
+When all $d_j \in \N_{\ge 2}$, \eqref{eq:comp_fact}--\eqref{eq:posterior} reduce identically to the pure discrete MR model (\texttt{DiscreteMixtureRatio}). When all $d_j = \mathrm{cont}$, they reduce identically to the factorized Gaussian/NIG MR model (\texttt{GaussianMixtureRatio}). The unified factory \texttt{MixtureRatio} dispatches the specialized class automatically from \texttt{var\_domains}.
 
 % ============================================================================
 \section{The Complement Problem \texorpdfstring{$G_{t;c}(\underline{\rho}_{t;c})$}{G\_c(rho\_\{t;-c\})}}
@@ -172,7 +215,7 @@ Then:
 \begin{enumerate}
   \item \textbf{Proper joint density:} For every fixed $t$, $\int J(O_t, \rho_t \mid \Theta)\,dO_t\,d\rho_t = 1$.
   \item \textbf{Parameter-free w.r.t.~$\Theta$:} Since $q_{t-1}$ depends only on $D^{t-1}$, Bayes' rule, the auxiliary densities $\tilde Q_{t;d}(\Theta)$, and the Kerridge projection equations remain unchanged, adding zero gating parameters.
-  \item \textbf{Relative likelihood-ratio form:} Dividing numerator and denominator of \eqref{eq:mr} by $\prod_{j:d_j=\mathrm{cont}} q_{t-1}(x_{t,j}) \prod_{j:d_j\in\N} K_j^{-1}$ yields the equivalent log-factor
+  \item \textbf{Relative likelihood-ratio form:} Dividing numerator and denominator of \eqref{eq:mr} by the full reference product $\prod_{j:d_j=\mathrm{cont}} q_{t-1}(x_{t,j}) \cdot \prod_{j:d_j\in\N} K_j^{-1}$ yields the equivalent log-factor
   \begin{equation}
     \ln G_{t;c}^{\mathrm{rel}}(\rho_t)
     = \sum_{j \in S_c^{\mathrm{disc}}} \ln K_j - \sum_{j \in S_c^{\mathrm{cont}}} \ln q_{t-1}(x_{t,j}),
@@ -249,13 +292,10 @@ Because $g(x) = \ln x - \psi(x)$ is strictly positive and strictly decreasing on
 \paragraph{Why natural precision ($\tau = 1/r$) replaces variance ($r$).}
 Expanding $H(\rho_t, \Theta)$ linearly in the heavy-tailed variance $r \sim \IG(\nu/2, \Lambda/2)$ (Ruman 2018, Ch.~6) introduces $\E[r] = \Lambda/(\nu-2)$ and $\Cov(r, \ln r) = 2\Lambda/(\nu-2)^2$, which diverge as $\nu \to 2^+$. On correlated real-world AR data (Beijing PM2.5), this created a positive-feedback loop driving $\nu_x \to 2.05$ and exploding regressor variances to $r_x \approx 6.5 \times 10^4$ (NLL $+0.0502$).
 
-Switching the expansion point to the \emph{light-tailed natural precision} $\tau = 1/r \sim \operatorname{Gamma}(\nu/2, \Lambda/2)$ with $\tilde\tau = \E[\tau] = \nu/\Lambda$ removes every $1/(\nu-2)$ singularity (all moments finite for all $\nu > 0$). For each factor entering $N_c$ with residual $e = \phi - \tilde\theta^\top\tilde\psi$ and weight $u_{d,c,o} = w_d \tilde w_{d,c,o}$:
-\[
-  H_d \frac{\partial H}{\partial \tau}\bigg|_{\tilde Q_d} = -\frac{u_{d,c,o}}{2}\!\left(\frac{1}{\tilde\tau} - e^2\right),
-  \qquad
-  H_d \frac{\partial H}{\partial \theta}\bigg|_{\tilde Q_d} = -u_{d,c,o}\,\tilde\tau\,e\,\tilde\psi.
-\]
-Using the exact Gamma/NIG identities $\Cov(\tau, \ln r) = -2\tilde\tau/\nu$, $\Var(\tau) = 2\tilde\tau^2/\nu$, $\Cov(\tau, \theta/r) = \Cov(\tau, \tau)\tilde\theta$, and $\Cov(g_\theta^\top \theta, \theta/r) = \tilde V_\psi^{-1} g_\theta$, the first-order moment increments are:
+Switching the expansion point to the \emph{light-tailed natural precision} $\tau = 1/r \sim \operatorname{Gamma}(\nu/2, \Lambda/2)$ with $\tilde\tau = \E[\tau] = \nu/\Lambda$ removes every $1/(\nu-2)$ singularity (all moments are finite for every $\nu > 0$).
+
+\begin{proposition}[Precision-Space Taylor Increments \& DoF Conservation]
+Let a continuous factor entering $N_c$ have auxiliary posterior $\NIG(\tilde\theta, \tilde V_\psi, \tilde\nu, \tilde\Lambda)$ under $\tilde Q_{t;d}$, precision expectation $\tilde\tau = \tilde\nu/\tilde\Lambda$, residual $e = \phi - \tilde\theta^\top\tilde\psi$, and normalized denominator weight $u_{d,c,o} = w_d \tilde w_{d,c,o}$. Expanding $H(\rho_t, \Theta)$ to first order in $(\tau, \theta)$ around $(\tilde\tau, \tilde\theta)$ yields the moment increments
 \begin{align}
   \kappa_d &= \frac{u_{d,c,o}\,(1 - \tilde\tau e^2)}{\tilde\nu}, &
   \Delta s_1 &= \sum_{d=1}^{C} \kappa_d, &
@@ -264,9 +304,35 @@ Using the exact Gamma/NIG identities $\Cov(\tau, \ln r) = -2\tilde\tau/\nu$, $\V
   \Delta m_1 &= \sum_{d=1}^{C}\big(-\kappa_d\tilde\tau\,\tilde\theta + v_g\big), &
   \Delta M_2 &= \sum_{d=1}^{C}\big(-\kappa_d\tilde\tau\,\tilde\theta\tilde\theta^\top + v_g\tilde\theta^\top + \tilde\theta v_g^\top\big). \label{eq:tau_dm}
 \end{align}
-\begin{remark}[First-order DoF conservation]
-Every summand in \eqref{eq:tau_ds} satisfies $\Delta s_1^{(d)} + \Delta s_2^{(d)} / \tilde\tau = 0$ identically. Consequently, the degrees-of-freedom gap $s_1 + \ln s_2$ is conserved to first order, preventing spurious collapse of $\nu$. On Beijing PM2.5, this single change improved continuous NLL from $+0.0502$ to $-0.0570$ with $0.0\%$ damping and $0$ non-converged steps.
-\end{remark}
+Moreover, every summand satisfies the exact first-order degrees-of-freedom conservation identity
+\begin{equation}
+  \Delta s_1^{(d)} + \frac{\Delta s_2^{(d)}}{\tilde\tau} = 0.
+  \label{eq:dof_cons}
+\end{equation}
+\end{proposition}
+\begin{proof}
+Write the log-factor as $\ln \Norm(\phi \mid \theta^\top\tilde\psi, \tau^{-1}) = \tfrac{1}{2}\ln\tau - \tfrac{1}{2}\tau(\phi - \theta^\top\tilde\psi)^2 + \mathrm{const}$. Differentiating $H = (\sum \alpha_c N_c G_{t;c})^{-1}$ via the chain rule yields
+\[
+  H_d \frac{\partial H}{\partial \tau}\bigg|_{\tilde Q_d}
+  = -u_{d,c,o}\frac{\partial \ln \Norm}{\partial \tau}\bigg|_{(\tilde\tau,\tilde\theta)}
+  = -\frac{u_{d,c,o}}{2}\!\left(\frac{1}{\tilde\tau} - e^2\right),
+  \qquad
+  H_d \frac{\partial H}{\partial \theta}\bigg|_{\tilde Q_d}
+  = -u_{d,c,o}\,\tilde\tau\,e\,\tilde\psi.
+\]
+Under $\tau \sim \operatorname{Gamma}(\tilde\nu/2, \tilde\Lambda/2)$ and $\theta \mid \tau \sim \Norm(\tilde\theta, \tau^{-1}\tilde V_\psi^{-1})$, the exact covariances are:
+\begin{align*}
+  \Cov(\tau, \ln r) &= -\Cov(\tau, \ln\tau) = -2\tilde\tau/\tilde\nu, &
+  \Var(\tau) &= 2\tilde\tau^2/\tilde\nu, \\
+  \Cov(\tau, \theta\tau) &= \Var(\tau)\tilde\theta, &
+  \Cov(\tau, \theta\theta^\top\tau) &= \Var(\tau)\tilde\theta\tilde\theta^\top, \\
+  \Cov(g_\theta^\top\theta, \theta\tau) &= \tilde V_\psi^{-1}g_\theta, &
+  \Cov(g_\theta^\top\theta, \theta\theta^\top\tau) &= (\tilde V_\psi^{-1}g_\theta)\tilde\theta^\top + \tilde\theta(\tilde V_\psi^{-1}g_\theta)^\top,
+\end{align*}
+where the fourth identity uses $\E[\theta\theta^\top\tau \mid \tau] = \tilde V_\psi^{-1} + \tau\tilde\theta\tilde\theta^\top$. Multiplying each gradient by the corresponding covariance produces \eqref{eq:tau_ds}--\eqref{eq:tau_dm} with
+$\kappa_d = -\frac{u_{d,c,o}}{2}(\tilde\tau^{-1}-e^2)(-2\tilde\tau/\tilde\nu) = u_{d,c,o}(1-\tilde\tau e^2)/\tilde\nu$. Substituting $\Delta s_1^{(d)} = \kappa_d$ and $\Delta s_2^{(d)} = -\kappa_d\tilde\tau$ immediately yields \eqref{eq:dof_cons}, confirming that the differential of $s_1 + \ln s_2$ vanishes to first order around $(\E[\ln r], \tilde\tau)$.
+\end{proof}
+\noindent On real-world Beijing PM2.5, replacing variance-$r$ Taylor with Proposition~2 improved continuous NLL from $+0.0502$ to $-0.0570$ with $0.0\%$ damping and $0$ non-converged steps.
 
 \paragraph{Backtracking safeguard.}
 If first-order Taylor terms ever violate $s_2 > 0$, $s_1 + \ln s_2 > 10^{-12}$, $\lambda_{\min}(V_\psi^{-1}) > 10^{-10}$, or $\lse(r_\alpha) < 0$, we backtrack $\eta \in \{1.0, 0.5, 0.25, 0.0\}$ on $(\Delta r, \Delta s_1, \Delta s_2, \Delta m_1, \Delta M_2)$. At $\eta = 0$, positivity and positive-definiteness are guaranteed by Jensen's inequality. Across all real-world experiments, $\eta < 1$ triggered on $\le 0.1\%$ of steps.
@@ -276,7 +342,7 @@ If first-order Taylor terms ever violate $s_2 > 0$, $s_1 + \ln s_2 > 10^{-12}$, 
   \item \textbf{Paper C Eq.~(21) typo:} Printed $\beta_{t;c}$ divides by $G_c(\underline{\rho}_{t;c})$; Eq.~(20) correctly places $G_c$ in the numerator (implemented accordingly).
   \item \textbf{Legacy discrete code omission:} The prototype omitted $\partial H / \partial \Theta_{\tilde c}$ in $L[c+1]$. Adding this exact cross-term reduced Gate~0 cumulative KL by $0.667$ nats ($52\%$ larger gain over $\mathrm{StdMix}$) and improved agreement with Monte Carlo across every tested $(|O|,|c|)$.
   \item \textbf{MSc Ch.~6 NIG typos corrected:} (a) explicit intercept $1$ in $\tilde\psi_{ci}$; (b) factor $1/2$ in $\partial H/\partial r_{ci}$; (c) $\Cov(r,1/r) = -2/(\nu-2)$ (not $+2/(\nu+2)$) and omitted $\Cov(r,\ln r) = 2\Lambda/(\nu-2)^2$; (d) factor $1/2$ and removed stray $\Gamma$ in Eq.~(6.34) for $\nu$.
-  \item \textbf{Variance vs.~precision Taylor:} Replaced MSc Ch.~6's variance-$r$ expansion with natural precision $\tau = 1/r$ (Remark~1), eliminating regressor variance explosion.
+  \item \textbf{Variance vs.~precision Taylor:} Replaced MSc Ch.~6's variance-$r$ expansion with natural precision $\tau = 1/r$ (Proposition~2), eliminating regressor variance explosion.
   \item \textbf{Forgetting behavior (Paper C §4.3 vs.~Paper D Table~II):} With $\Be(\cdot)$ analytically cancelled against $I_{-1}$, Paper C's $\lambda_t^{-1} = 1 + F/\hat F$ is completely overflow-free with $\lambda_t, \lambda_{t;c} \approx 0.52$--$0.54$. However, mixing $v_t = \lambda_t \hat v_t + (1-\lambda_t) v_{t-1}$ acts as $\sim 2\times$ learning-rate damping rather than exponential forgetting of old data, explaining why it slightly degrades stationary streams and fails abrupt switches (consistent with Paper D Table~II for the 2014 ratio form).
 \end{enumerate}
 
@@ -307,13 +373,21 @@ If first-order Taylor terms ever violate $s_2 > 0$, $s_1 + \ln s_2 > 10^{-12}$, 
 \end{algobox}
 
 \paragraph{Complexity and memory.}
-Memory is $O(1)$ in stream length $T$: the model stores $C + \sum_c M_c + \sum_c M_c \sum_{i=1}^{|C_c|} (p_{c,i} + \frac{p_{c,i}(p_{c,i}+1)}{2} + 2) + 4\,d^{\mathrm{cont}}$ scalars. For discrete lag-$n$ models, pairwise components scale linearly in $n$ ($O(n |O|^2)$) versus $O(|O|^{n+1})$ for a full Markov table (e.g., \textbf{156 vs.~78{,}125 parameters, $500.8\times$ compression}, at $|O|=5, |c|=6$).
+Memory is $O(1)$ in stream length $T$: the model stores
+\[
+  C + \sum_c M_c + \sum_c M_c \sum_{i=1}^{|C_c|} \left(p_{c,i} + \tfrac{p_{c,i}(p_{c,i}+1)}{2} + 2\right) + 4\,d^{\mathrm{cont}}
+\]
+scalars. For discrete lag-$n$ models, pairwise components scale linearly in $n$ ($O(n |O|^2)$) versus $O(|O|^{n+1})$ for a full Markov table (e.g., \textbf{156 vs.~78{,}125 parameters, $500.8\times$ compression}, at $|O|=5, |c|=6$).
 
 % ============================================================================
 \section{Empirical and Statistical Evaluation}
 % ============================================================================
 
-All experiments are strictly causal single-pass online evaluations on CPU (\texttt{numpy 1.26.4}, \texttt{scipy 1.13.0}), with forgetting disabled ($\lambda=1$) unless stated otherwise. All 28 unit tests pass in 7.1\,s, covering exact $O(K)$ Dirichlet and unique $\nu$ roundtrips, exact reductions of \texttt{MixedMixtureRatio} to discrete and Gaussian MR ($10^{-9}$), central finite-difference checks of $\nabla \ln H$ for discrete/continuous/mixed modes, exact affine invariance, 1-step Taylor vs.~$S=20{,}000$ Monte Carlo checks, 150-step non-explosion, and statistical test implementations.
+\paragraph{Experimental protocol.}
+All evaluations are strictly causal, single-pass, prequential: at every step $t$, each model predicts $P(O_t \mid \rho_t, D^{t-1})$ and is scored by negative log-likelihood $-\ln P(O_t \mid \rho_t, D^{t-1})$ \emph{before} observing $O_t$ or updating its state. Continuous feature standardization uses only an initial causal warmup window ($40$--$200$ rows), and all regression metrics are reported in original target units. Forgetting is disabled ($\lambda=1$) except in the explicit forgetting ablation. All 28 unit tests pass in 7.1\,s, covering $O(K)$ Dirichlet and unique $\nu$ roundtrips, exact reductions of \texttt{MixedMixtureRatio} to discrete and Gaussian MR ($10^{-9}$), central finite-difference checks of $\nabla \ln H$, affine invariance, 1-step Taylor vs.~$S=20{,}000$ Monte Carlo checks, 150-step non-explosion, and statistical test implementations.
+
+\paragraph{Datasets.}
+Beyond synthetic non-MR stress tests (\texttt{context\_hmm}, \texttt{nonlinear\_tar}, \texttt{abrupt\_switch}, \texttt{rare\_fault}, and \texttt{state\_lag\_switch}), we evaluate 11 continuous/mixed real-world tasks (plus discrete \emph{Alice's Adventures in Wonderland} character classes and binned Beijing PM2.5) spanning finance (WTI crude oil daily log-returns), energy (ETTh1 transformer oil temperature), environmental sensing (UCI Beijing PM2.5 regression and EPA hazard alerting), meteorology (Seattle daily rain classification and max-temperature regression), astrophysics (monthly sunspots), and tabular classification/regression (Titanic survival, Pima Indians diabetes, UCI Auto MPG, UCI Breast Cancer Wisconsin).
 
 \subsection{Discrete Verification, Approximation Quality, Switching, and Forgetting}
 
@@ -414,7 +488,7 @@ To avoid anti-conservative i.i.d.~testing on correlated time series, single-stre
 Task (type, size) & MR & \texttt{StdMix}/\texttt{NB} & \texttt{Lin}/\texttt{Log} & \texttt{MoE}/\texttt{MLP} & Significant test ($p_{\mathrm{Holm}}<0.05$, MR $-$ Other) \\
 \midrule
 \multicolumn{6}{@{}l}{\textit{Discrete / mixed classification (target discrete; Brier / Acc / F1 in text)}} \\
-\textbf{M2} PM2.5 hazard ($T=5000$, 22\%+) & $\mathbf{0.2210}$ & $0.3494$ & $0.3221$ & $0.6633$ & Best NLL/Brier ($0.063$)/Acc ($0.921$); single stream \\
+\textbf{M2} PM2.5 hazard ($T=5000$, 22\%+) & $\mathbf{0.2210}$ & $0.3494$ & $0.3221$ & $0.6633$ & Best NLL, Brier ($0.063$), Acc ($0.921$); single stream \\
 \textbf{R4a} Seattle rain ($T=1460$, 48\%+) & $\mathbf{0.5930}$ & $0.7105$ & $0.6313$ & $0.6809$ & DM-HAC: beats all 3 ($p_{\mathrm{Holm}}\!\le\!1.8\times 10^{-2}$); best Brier/F1 \\
 \textbf{R5} Titanic ($N=712$, 15 orders) & $\mathbf{0.4663}$ & $0.5386$ & $0.5170$ & $0.5660$ & Wilcoxon: beats all 3, $100\%$ win ($p_{\mathrm{Holm}}\!=\!1.8\times 10^{-4}$) \\
 \textbf{R6} Pima diabetes ($N=768$, 15 orders) & $\mathbf{0.5090}$ & $0.5694$ & $0.5441$ & $0.5878$ & Wilcoxon: beats all 3, $100\%$ win ($p_{\mathrm{Holm}}\!=\!1.8\times 10^{-4}$) \\
