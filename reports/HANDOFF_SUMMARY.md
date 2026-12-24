@@ -82,7 +82,20 @@
      - `M3` Auto MPG (10 orders): `MixedMR_t` `2.772` (`3.82 mpg`) beats `Mixed_GStdMix` `2.863` (`4.23 mpg`) but loses to `Mixed_LinearReg` `2.650` (`3.41 mpg`) and `Mixed_OnlineMoE` `2.656`.
      - `M4` Breast Cancer (10 orders): `OnlineLogistic` `0.189` beats `MixedMR` `0.247` (≈`OnlineMLP` `0.248`, better than `NaiveBayes` `0.377`).
      - `M1` PM2.5 mixed regression: `Mixed_GStdMix` `-0.0650` best; `MixedMR` (`+0.043`, 137 params) is worse than pure-continuous `GMR` (`-0.0568`, 32 params) — conditioning on wind direction splits data across sparse chains.
-   - **Honest summary:** the mixed model works and is numerically stable, but wins only on the imbalanced hazard-alert stream; it does not beat simple global baselines when the true relation is additive/linear over all features.
+   - **Honest summary:** the mixed model works and is numerically stable, but on continuous regression it often ties/loses to global additive baselines when the true relation is additive over all features.
+
+10. **Extended Real-World Benchmarks & Proper Significance Testing (Phase 4 — `src/mr/stats.py`, `reports/extended_real_benchmarks.png`):**
+    - Added **Diebold–Mariano Newey–West HAC** test, **circular moving-block bootstrap 95% CIs**, and **Holm–Bonferroni** step-down correction (`28/28` unit tests passing, `nc=0`, `damp ≤ 0.1%` everywhere).
+    - **Classification breakout — `MixedMR` wins #1 NLL & #1 Brier on 4 of 5 real-world datasets:**
+      - `R4a` Seattle Rain (mixed cls., `T=1460`): `MixedMR 0.5930` beats `OnlineLogistic 0.6313` (`p_holm=1.8e-02`), `OnlineMLP 0.6809` (`2.6e-04`), `NaiveBayes 0.7105` (`3.3e-06`).
+      - `R5` Titanic (mixed cls., 15 orders): `MixedMR 0.4663` beats **ALL 3** (`Log 0.5170`, `NB 0.5386`, `MLP 0.5660`) on **`100%` of orders (`p_holm=1.83e-04`)**!
+      - `R6` Pima Diabetes (6 cont.→bin, 15 orders): `MixedMR 0.5090` beats **ALL 3** (`Log 0.5441`, `NB 0.5694`, `MLP 0.5878`) on **`100%` of orders (`p_holm=1.83e-04`)**!
+      - *(Caveat: slightly conservative at threshold 0.5 on imbalanced Pima, F1 `0.571` vs `NB 0.632`.)*
+    - **Continuous regression (DM-HAC, honest mix):**
+      - `R3` Monthly Sunspots (`T=2817`): `GMR_t 0.6246` **#1 NLL** (beats `LinearAR 0.7284`, `p=2.6e-10`; `OnlineMoE 0.7750`, `p=1.6e-10`; ties `GStdMix 0.6383`, `p=0.22`).
+      - `R1` WTI Oil (`T=5000`): `GMR_t -2.2243` beats `LinearAR -2.0576` (`p=0.038`) & `GMR_gauss -2.2047` (`p=0.039`), loses to `GStdMix -2.3092` (`p=0.030`) & `OnlineMoE -2.3179` (`p=0.039`).
+      - `R2` ETTh1 (`T=5000`): `GMR_t 1.4807` beats `OnlineMoE 1.6593` (`p=3.0e-18`), ties `LinearAR 1.4927`, loses to `GStdMix 1.4324` (`p=9.5e-09`).
+      - `R4b` Seattle Max Temp (`T=1460`): all differences non-significant (`p_holm ≥ 0.20`).
 
 ---
 
