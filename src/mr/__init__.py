@@ -15,10 +15,17 @@ from .forgetting import (
     PaperCForgetting,
     StabilizedExponentialForgetting,
 )
+from .gaussian_mr import GaussianMixtureRatio
+from .gaussian_std_mix import GaussianStandardMixture
+from .nig import NIGFactor, OnlineScalarMarginal
 
 __all__ = [
     "DiscreteMixtureRatio",
     "DiscreteStandardMixture",
+    "GaussianMixtureRatio",
+    "GaussianStandardMixture",
+    "NIGFactor",
+    "OnlineScalarMarginal",
     "dirichlet_objective",
     "expected_log_dirichlet",
     "log_beta",

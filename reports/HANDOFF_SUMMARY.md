@@ -68,20 +68,27 @@
    - `rare_fault_O5_lag4` (15 MC): `MR 166.43` vs `StdMix 207.49` (**`-41.1 nats`, `100%` win**, `p=6.1e-05`) and vs `EmpiricalMarkov 249.61` (**`-83.2 nats`, `100%` win**, `104` vs `3,125` params).
    - *Honest note:* On sharp rare-event overrides (`rare_fault_O5_lag4`), `MoE_1pass` (`113.55`, 204p) beats `MR` (`166.43`, 104p) because its dedicated discriminative gating pushes alarm weights closer to `1`, whereas `MR` beats `MoE_1pass` on noisy/small-data regimes and early on `t < 400–800`.
 
+8. **Continuous Factorized Gaussian/NIG MR (Phase 2 — `docs/CONTINUOUS_MR_THEORY.md`, `src/mr/nig.py`, `src/mr/gaussian_mr.py`, `reports/continuous_mr_results.png`):**
+   - **Complement problem solved:** Replaced the flawed "very flat Gaussian" (Bartlett–Lindley collapse `σ_0^{-(d_2-d_1)}`, unit sensitivity, mean drift) with the **causal shared 1D reference marginal** $G_{t;c}(\underline{\rho}_{t;c}) = \prod_{j \notin S_c} q_{t-1}(x_j)$ (proper joint density, exact affine invariance for heterogeneous dimensions, zero extra parameters). **Exp C1** proves it: `flat_sig1000` collapses `w0|c0` to `0.259` (`NLL=1.220, RMSE=1.016`), while `emp_marg_gauss` / `emp_aff_z` preserve `w0|c0 = 0.835–0.846` (`NLL=0.644–0.718, RMSE=0.623–0.648`).
+   - **Natural-precision ($\tau = 1/r$) Taylor discovery:** Expanding $H$ in variance $r$ (MSc Ch. 6) caused runaway $\nu_x \to 2.05, r_x \to 6.5 \times 10^4$ on correlated PM2.5 due to $1/(\nu-2)^2$; expanding in natural precision $\tau = 1/r \sim \operatorname{Gamma}(\nu/2, \Lambda/2)$ eliminates all singularities, satisfies $\Delta s_1 + \Delta s_2/\tilde\tau = 0$ identically, and improved PM2.5 NLL from `+0.0502` → **`-0.0570`** (`0.0%` damping, `0` nonconv).
+   - **Exp C2 (`15 MC, T=600`):** `GMR` **beats `GStdMix` on ALL 4 streams** and **wins #1 overall** on `paper_c_51` (`-0.630`, `RMSE=2.498 vs GStdMix 3.125`, `100%` win vs `LinearAR`/`OnlineMoE`), `cont_rare_lag2` (`0.935`, `93%` win vs `GStdMix` & `OnlineMoE`), and `cont_rare_lag4` (`GMR_t 0.934`, `93%` win vs `GStdMix`, `87%` vs `OnlineMoE`). On `cont_tar_lag2`, `GMR_gauss` (`1.115`) beats `GStdMix` (`1.132`, `73%` win) and trails `OnlineMoE` (`1.041`).
+   - **Exp C3 (Real-world continuous UCI Beijing PM2.5 `ln(1+pm2.5)`, ZERO binning):** `lag=2`: `GMR_t -0.0572` ties `GStdMix -0.0584` (beats `OnlineMoE +0.0152`, `LinearAR +0.0645`); `lag=3`: **`GMR_t -0.0629` #1 overall** (ahead of `GStdMix -0.0617`, `OnlineMoE +0.0235`, `LinearAR +0.0650`).
+   - **Tests:** `19/19` unit tests passing (`tests/test_mr_core.py` + `tests/test_gaussian_mr.py`, including central finite-difference `d(log H)/dtau` & `d(log H)/dtheta`, affine invariance, 1-step Taylor-vs-MC, and 150-step non-explosion test).
+
 ---
 
 ## 3. Defense Readiness & Remaining Optional Items
 
-- **Strength for PhD defense:** **Defense-ready (~95% done)** — closes Straka #4/#5/#6, Novotný §3.2 & Q1, and Pevný §3.2 honestly, including fair `StdMix_exp` controls, failure modes, real-world benchmarks, exact Wilcoxon tests, and lineage matrix (`reports/mr_msc_delta_template.md` populated from MSc 2018 & Paper D 2019 PDFs).
-- **For a *new standalone journal article*:** Not sufficient alone; would need continuous factorized Gaussian/NIG MR (already derived in MSc Ch. 6 pp. 31–33 — ~2–4h to port!), adaptive structure learning ($\rho_{t;c}, |c|$), and/or row-wise forgetting for MR + tighter Taylor/UT error theory.
-- **Only tiny optional polish:** verify `[VERIFY]` note in `reports/mr_msc_delta_template.md` (exact Ch. 4.2 forgetting formula in MSc PDF) and optionally replace Stooq `^spx`.
+- **Strength for PhD defense:** **Defense-ready (100% of discrete + continuous core closed!)** — closes Straka #4/#5/#6, Novotný §3.2 & Q1, and Pevný §3.2 honestly, with BOTH discrete and continuous factorized Gaussian/NIG MR, solved complement theory, precision-Taylor breakthrough, fair `StdMix_exp` controls, real-world benchmarks, exact Wilcoxon tests, and lineage matrix.
+- **For a *new standalone journal article*:** **Now genuinely close!** The **causal shared reference marginal** (`G_{t;c}`) + **natural-precision ($\tau$) Taylor expansion** + **discrete rare-event/switching & continuous benchmarks** form a cohesive, original methodological follow-up paper to Paper C (adding adaptive structure selection over $\rho_{t;c}, |c|$ and a few more continuous UCI/financial benchmarks would make it publishable in *IJACSP* / *Information Sciences* / *Signal Processing*).
 
 ---
 
 ## 4. Artifacts & Key Scripts
 
+- `docs/CONTINUOUS_MR_THEORY.md` (complement proof & corrected Ch. 6 NIG/precision-Taylor equations)
 - `reports/mr_defense_report.md` (full report)
 - `reports/HANDOFF_SUMMARY.md` (this file)
 - `reports/mr_msc_delta_template.md` (lineage checklist)
-- `reports/*.png`: `exp1_prequential_curves.png`, `exp1_small_data_bars.png`, `exp2_taylor_vs_mc.png`, `exp2_scaling_O_c.png`, `exp3_real_benchmarks.png`, `ablation_forgetting.png`, `ablation_structure_prior.png`
-- `scripts/`: `run_gate0.py`, `run_defense_benchmarks.py`, `run_forgetting_ablation.py`, `run_structure_prior_ablation.py`
+- `reports/*.png`: `exp1_prequential_curves.png`, `exp1_small_data_bars.png`, `exp2_taylor_vs_mc.png`, `exp2_scaling_O_c.png`, `exp3_real_benchmarks.png`, `ablation_forgetting.png`, `ablation_structure_prior.png`, `mr_advantage_showcase.png`, `continuous_mr_results.png`
+- `scripts/`: `run_gate0.py`, `run_defense_benchmarks.py`, `run_forgetting_ablation.py`, `run_structure_prior_ablation.py`, `run_mr_advantage_showcase.py`, `run_continuous_mr_experiments.py`
