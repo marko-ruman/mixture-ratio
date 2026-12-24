@@ -194,3 +194,35 @@ Adding the missing $\partial H/\partial \Theta_{\tilde c}$ term lowered MR's cum
 - However, mathematically `v_t = λ v_hat + (1 - λ) v_{t-1}` **damps the learning rate by ~2×** (Kulhavý projection stabilization) rather than decaying old statistics — so it consistently hurts *slightly* on stationary streams and fails to adapt to abrupt regime shifts.
 - Replacing it with **stabilized exponential forgetting** (`decay = 0.99`) immediately flips `abrupt_switch_O5` from `1583.5` → **`1462.7` (#1 overall, beating `MoE_1pass` by 16.9 nats and `StdMix` by 78.3 nats!)** while cutting post-switch NLL from `192.5 → 155.9`.
 
+![Forgetting Ablation](ablation_forgetting.png)
+
+---
+
+## Structure & Prior-Concentration Ablation
+
+All baseline benchmarks above used an untuned default structure (`[[0, 1], [0, 2]]` or `[[0, 1], [0, 2], [0, 3]]`) and uniform prior `V_0 = 1.0` (no hyperparameter search).
+
+### Structure Ablation on `alice_chars_O8_lag3` (`T=7997`, `prior=1.0`)
+
+| Structure | Connections | `MR @200` | `MR @T` | `StdMix @T` | `MoE_1pass @T` | `MR` Params |
+|---|---|---:|---:|---:|---:|---:|
+| `pair_01_02_03` (default) | `[[0,1],[0,2],[0,3]]` | **1.8445** | 1.5421 | 1.5432 | **1.4893** | **195** |
+| `tri_012_03` | `[[0,1,2],[0,3]]` | 1.8888 | 1.4636 | 1.4460 | 1.5145 | 578 |
+| `tri_012_013` | `[[0,1,2],[0,1,3]]` | 1.8998 | 1.4492 | 1.4359 | 1.5069 | 1,026 |
+| `full_0123` (sanity exact) | `[[0,1,2,3]]` | 1.9196 | **1.4376** | **1.4376** | — | 4,097 |
+
+Adding a single bigram interaction (`tri_012_03` / `tri_012_013`) drops MR from `1.5421` → **`1.4492`**, decisively beating `MoE_1pass` (`1.5069–1.5145`) with **4×–7× fewer parameters** than the full table!
+
+### Prior Concentration Ablation (`V_0 ∈ {0.1, 0.25, 0.5, 1.0, 2.0}`, `nonconv = 0` everywhere)
+
+| Dataset | Best `MR` Prior (`@early` / `@T`) | `MR` @ Best Prior | `MR` @ `V_0=1.0` | `StdMix` @ Best Prior | `Markov` @ Best Prior |
+|---|---|---:|---:|---:|---:|
+| `alice_pair_01_02_03` | `0.25` (`@200`) / `0.5` (`@T`) | `1.7931` / `1.5414` | `1.8445` / `1.5421` | `1.7892` / `1.5364` | — |
+| `alice_tri_012_03` | `0.25` (`@200`) / `0.5` (`@T`) | `1.8527` / `1.4518` | `1.8888` / `1.4636` | `1.8012` / `1.4304` | — |
+| `beijing_pm25_O6_lag2` | `0.25` (`@200`) / **`0.5` (`@T`)** | `1.0732` / **`0.7408`** | `1.1464` / `0.7506` | `1.0355` / `0.7443` | `1.1090` / `0.7449` |
+| `context_hmm_O8` (5 seeds) | `0.25` (`@100`) / **`0.5` (`@T`)** | `1.9275` / **`1.8169`** | `1.9565` / `1.8225` | `1.9334` / `1.8212` | — |
+
+The **Jeffreys-like prior (`V_0 = 0.5`)** consistently beats uniform `V_0 = 1.0` across all 4 datasets, even pushing MR to **#1 overall** on `beijing_pm25_O6_lag2` (`0.7408`, ahead of both `StdMix 0.7443` and `EmpiricalMarkov 0.7449`).
+
+![Structure and Prior Ablation](ablation_structure_prior.png)
+
