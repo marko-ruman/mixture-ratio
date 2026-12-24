@@ -28,3 +28,12 @@ results/tmp/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# LaTeX build auxiliaries (keep .tex and compiled .pdf tracked)
+reports/latex/*.aux
+reports/latex/*.log
+reports/latex/*.out
+reports/latex/*.toc
+reports/latex/*.fls
+reports/latex/*.fdb_latexmk
+reports/latex/*.synctex.gz
