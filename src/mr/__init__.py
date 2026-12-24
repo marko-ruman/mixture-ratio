@@ -8,7 +8,13 @@ from .dirichlet import (
 )
 from .discrete_mr import DiscreteMixtureRatio
 from .discrete_std_mix import DiscreteStandardMixture
-from .forgetting import ForgettingContext, ForgettingRule, NoForgetting
+from .forgetting import (
+    ForgettingContext,
+    ForgettingRule,
+    NoForgetting,
+    PaperCForgetting,
+    StabilizedExponentialForgetting,
+)
 
 __all__ = [
     "DiscreteMixtureRatio",
@@ -20,4 +26,6 @@ __all__ = [
     "ForgettingContext",
     "ForgettingRule",
     "NoForgetting",
+    "PaperCForgetting",
+    "StabilizedExponentialForgetting",
 ]

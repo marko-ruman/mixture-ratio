@@ -179,13 +179,10 @@ class DiscreteStandardMixture:
             I_minus1_prev=gamma_sum,
             step=self.step_count,
         )
-        lam_a, lam_c = self.forgetting.compute(ctx)
-        lam_a = float(lam_a)
-        self.v = lam_a * v_proj + (1.0 - lam_a) * v_prev
+        v_next, V_next, lam_a, _lam_c = self.forgetting.apply(ctx)
+        self.v = v_next
         for c in range(C):
-            self.V[c][reg_indices[c]] = (
-                lam_c[c] * V_proj_rows[c] + (1.0 - lam_c[c]) * V_prev_rows[c]
-            )
+            self.V[c][reg_indices[c]] = V_next[c]
         return pred
 
     def fit(self, X: NDArray[np.int_], y: NDArray[np.int_]) -> DiscreteStandardMixture:

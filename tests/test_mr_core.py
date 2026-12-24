@@ -9,6 +9,8 @@ import numpy as np
 from mr import (
     DiscreteMixtureRatio,
     DiscreteStandardMixture,
+    PaperCForgetting,
+    StabilizedExponentialForgetting,
     expected_log_dirichlet,
     log_beta,
     solve_dirichlet_projection,
@@ -132,6 +134,32 @@ class TestDiscreteMixtureRatio(unittest.TestCase):
         self.assertTrue(np.all(preds >= 0.0))
         np.testing.assert_allclose(preds.sum(axis=1), 1.0, atol=1e-12)
         self.assertEqual(sm.nonconverged_count, 0)
+
+    def test_paper_c_forgetting_bounds_and_stability(self) -> None:
+        X, y = self._sample_sequence(500, 5, seed=31)
+        mr = DiscreteMixtureRatio(
+            [5, 5, 5], [[0, 1], [0, 2]], forgetting=PaperCForgetting()
+        )
+        for t in range(len(y)):
+            p = mr.update(X[t], int(y[t]))
+            self.assertTrue(np.all(np.isfinite(p)))
+            self.assertAlmostEqual(float(p.sum()), 1.0, places=11)
+            self.assertGreater(mr.last_lambda_alpha, 0.0)
+            self.assertLess(mr.last_lambda_alpha, 1.0)
+            self.assertTrue(np.all((mr.last_lambda_components > 0.0) & (mr.last_lambda_components < 1.0)))
+        self.assertEqual(mr.nonconverged_count, 0)
+
+    def test_stabilized_exp_forgetting_stability(self) -> None:
+        X, y = self._sample_sequence(500, 5, seed=37)
+        mr = DiscreteMixtureRatio(
+            [5, 5, 5], [[0, 1], [0, 2]], forgetting=StabilizedExponentialForgetting(decay=0.985)
+        )
+        preds = mr.prequential_fit_predict(X, y)
+        self.assertTrue(np.all(np.isfinite(preds)))
+        np.testing.assert_allclose(preds.sum(axis=1), 1.0, atol=1e-12)
+        self.assertTrue(np.all(mr.v > 0.0))
+        self.assertTrue(all(np.all(Vc > 0.0) for Vc in mr.V))
+        self.assertEqual(mr.nonconverged_count, 0)
 
 
 if __name__ == "__main__":

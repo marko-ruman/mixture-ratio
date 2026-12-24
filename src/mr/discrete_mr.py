@@ -366,13 +366,14 @@ class DiscreteMixtureRatio:
                 V_proj=(V_proj_0,),
                 obs_indices=obs_indices,
                 reg_slices=reg_slices,
+                g_scale=self._g_scale,
                 I_minus1_prev=None,
                 step=self.step_count,
             )
-            lam_a, lam_c = self.forgetting.compute(ctx)
+            _v_next, V_next, lam_a, lam_c = self.forgetting.apply(ctx)
             self.last_lambda_alpha = float(lam_a)
             self.last_lambda_components = np.asarray(lam_c, dtype=np.float64)
-            self.V[0] = lam_c[0] * V_proj_0 + (1.0 - lam_c[0]) * V_prev[0]
+            self.V[0] = V_next[0]
             self._refresh_cache()
             return
 
@@ -414,18 +415,15 @@ class DiscreteMixtureRatio:
             V_proj=tuple(V_proj_list),
             obs_indices=obs_indices,
             reg_slices=reg_slices,
+            g_scale=self._g_scale,
             I_minus1_prev=I_minus1,
             step=self.step_count,
         )
-        lam_a, lam_c = self.forgetting.compute(ctx)
-        lam_a = float(lam_a)
-        lam_c_arr = np.asarray(lam_c, dtype=np.float64)
-        self.last_lambda_alpha = lam_a
-        self.last_lambda_components = lam_c_arr
-
-        self.v = lam_a * v_proj + (1.0 - lam_a) * v_prev
-        for c in range(C):
-            self.V[c] = lam_c_arr[c] * V_proj_list[c] + (1.0 - lam_c_arr[c]) * V_prev[c]
+        v_next, V_next, lam_a, lam_c = self.forgetting.apply(ctx)
+        self.last_lambda_alpha = float(lam_a)
+        self.last_lambda_components = np.asarray(lam_c, dtype=np.float64)
+        self.v = v_next
+        self.V = V_next
         self._refresh_cache()
 
     def _compute_targets_taylor(

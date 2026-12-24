@@ -172,3 +172,25 @@ Adding the missing $\partial H/\partial \Theta_{\tilde c}$ term lowered MR's cum
 | Measured `context_hmm_O8` `NLL@300` (`ms/step`) | **`566.5`** (`1.28*`) | `567.5` (`0.9*`) | `581.2` (`0.45*`) | `611.1` (`0.07*`) | *N/A (continuous)* | `610.2` (`0.23*`) |
 
 *\*Uncontended single-process latency ranges measured on this CPU.*
+
+---
+
+## Forgetting Ablation (`NoForgetting` vs. Paper C §4.3 vs. Stabilized Exponential)
+
+20 MC runs for synthetic streams, single chronological pass for real-world datasets (`nonconv = 0` across all runs).
+
+| Stream | `MR_no_forget` (`λ=1`) | `MR_PaperC` (§4.3) | `MR_exp_0.99` | `MR_exp_0.98` / `0.995`* | `StdMix_no_forget` | `StdMix_PaperC` | `MoE_1pass` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `context_hmm_O5` (`NLL@T`) | **1438.5** | 1445.3 (`λ=0.525/0.524`) | 1470.1 | 1500.9 | 1441.0 | 1446.5 | 1483.2 |
+| `context_hmm_O8` (`NLL@T`) | **1820.4** | 1843.8 (`λ=0.538/0.536`) | 1902.1 | 1949.9 | 1824.3 | 1846.6 | 1877.2 |
+| `abrupt_switch_O5` (`NLL@T`) | 1583.5 (`sw1=192.5, sw2=165.4`) | 1614.0 (`sw1=192.6, sw2=157.4`) | **1462.7** (`sw1=155.9, sw2=151.8`) | 1500.3 (`sw1=149.2, sw2=148.0`) | 1541.0 | 1578.1 | 1479.6 (`sw1=175.0, sw2=148.1`) |
+| `alice_chars_O8_lag3` (`mean NLL@T`) | **1.5421** | 1.5627 | 1.7267 | 1.6478* | 1.5432 | 1.5594 | — |
+| `beijing_pm25_O6_lag2` (`mean NLL@T`) | 0.7506 | 0.7609 | 0.8700 | 0.8060* | **0.7487** | 0.7570 | — |
+
+*\*`0.995` used on the two longer real-world streams (`T ≈ 8000`); `0.98` used on synthetic streams.*
+
+**Key finding on Paper C §4.3 forgetting:**
+- Analytical cancellation of $\operatorname{Be}(\cdot)$ with $I_{-1}$ makes `PaperCForgetting` **100% numerically stable** (`nonconv = 0`), with $\lambda_t, \lambda_{t;c} \approx 0.52\text{–}0.54$.
+- However, mathematically `v_t = λ v_hat + (1 - λ) v_{t-1}` **damps the learning rate by ~2×** (Kulhavý projection stabilization) rather than decaying old statistics — so it consistently hurts *slightly* on stationary streams and fails to adapt to abrupt regime shifts.
+- Replacing it with **stabilized exponential forgetting** (`decay = 0.99`) immediately flips `abrupt_switch_O5` from `1583.5` → **`1462.7` (#1 overall, beating `MoE_1pass` by 16.9 nats and `StdMix` by 78.3 nats!)** while cutting post-switch NLL from `192.5 → 155.9`.
+
