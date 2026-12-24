@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mixture-ratio"
+version = "0.1.0"
+description = "Modern vectorized Bayesian Mixture Ratio models and PhD defense benchmarks (Kárný & Ruman, IJACSP 2021)."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+    "matplotlib>=3.6",
+    "pandas>=2.0",
+]
+ml = [
+    "scikit-learn>=1.2",
+    "torch>=2.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
