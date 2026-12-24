@@ -175,24 +175,24 @@ Adding the missing $\partial H/\partial \Theta_{\tilde c}$ term lowered MR's cum
 
 ---
 
-## Forgetting Ablation (`NoForgetting` vs. Paper C §4.3 vs. Stabilized Exponential)
+## Forgetting Ablation (`NoForgetting` vs. Paper C §4.3 vs. Fair Stabilized Exponential)
 
-20 MC runs for synthetic streams, single chronological pass for real-world datasets (`nonconv = 0` across all runs).
+20 MC runs for synthetic streams, single chronological pass for real-world datasets (`nonconv = 0` across all runs). Both `MR` and `StdMix` receive the exact same forgetting rules.
 
-| Stream | `MR_no_forget` (`λ=1`) | `MR_PaperC` (§4.3) | `MR_exp_0.99` | `MR_exp_0.98` / `0.995`* | `StdMix_no_forget` | `StdMix_PaperC` | `MoE_1pass` |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| `context_hmm_O5` (`NLL@T`) | **1438.5** | 1445.3 (`λ=0.525/0.524`) | 1470.1 | 1500.9 | 1441.0 | 1446.5 | 1483.2 |
-| `context_hmm_O8` (`NLL@T`) | **1820.4** | 1843.8 (`λ=0.538/0.536`) | 1902.1 | 1949.9 | 1824.3 | 1846.6 | 1877.2 |
-| `abrupt_switch_O5` (`NLL@T`) | 1583.5 (`sw1=192.5, sw2=165.4`) | 1614.0 (`sw1=192.6, sw2=157.4`) | **1462.7** (`sw1=155.9, sw2=151.8`) | 1500.3 (`sw1=149.2, sw2=148.0`) | 1541.0 | 1578.1 | 1479.6 (`sw1=175.0, sw2=148.1`) |
-| `alice_chars_O8_lag3` (`mean NLL@T`) | **1.5421** | 1.5627 | 1.7267 | 1.6478* | 1.5432 | 1.5594 | — |
-| `beijing_pm25_O6_lag2` (`mean NLL@T`) | 0.7506 | 0.7609 | 0.8700 | 0.8060* | **0.7487** | 0.7570 | — |
+| Stream | `MR_no_forget` | `MR_PaperC` | `MR_exp_0.99` | `MR_exp_0.98` / `0.995`* | `StdMix_no_forget` | `StdMix_PaperC` | `StdMix_exp_0.99` | `StdMix_exp_0.98` | `MoE_1pass` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `context_hmm_O5` (`NLL@T`) | **1438.5** | 1445.3 (`λ=0.525/0.524`) | 1470.1 | 1500.9 | 1441.0 | 1446.5 | 1443.7 | 1451.1 | 1483.2 |
+| `context_hmm_O8` (`NLL@T`) | **1820.4** | 1843.8 (`λ=0.538/0.536`) | 1902.1 | 1949.9 | 1824.3 | 1846.6 | 1831.0 | 1842.6 | 1877.2 |
+| `abrupt_switch_O5` (`NLL@T`) | 1583.5 | 1614.0 | 1462.7 (`sw1=155.9, sw2=151.8`) | 1500.3 (`sw1=149.2, sw2=148.0`) | 1541.0 | 1578.1 | 1413.5 (`sw1=153.2, sw2=135.3`) | **1406.7** (`sw1=145.3, sw2=129.6`) | 1479.6 |
+| `alice_chars_O8_lag3` (`mean NLL@T`) | **1.5421** | 1.5627 | 1.7267 | 1.6478* | 1.5432 | 1.5594 | — | — | — |
+| `beijing_pm25_O6_lag2` (`mean NLL@T`) | 0.7506 | 0.7609 | 0.8700 | 0.8060* | **0.7487** | 0.7570 | — | — | — |
 
 *\*`0.995` used on the two longer real-world streams (`T ≈ 8000`); `0.98` used on synthetic streams.*
 
-**Key finding on Paper C §4.3 forgetting:**
+**Key honest findings on forgetting:**
 - Analytical cancellation of $\operatorname{Be}(\cdot)$ with $I_{-1}$ makes `PaperCForgetting` **100% numerically stable** (`nonconv = 0`), with $\lambda_t, \lambda_{t;c} \approx 0.52\text{–}0.54$.
-- However, mathematically `v_t = λ v_hat + (1 - λ) v_{t-1}` **damps the learning rate by ~2×** (Kulhavý projection stabilization) rather than decaying old statistics — so it consistently hurts *slightly* on stationary streams and fails to adapt to abrupt regime shifts.
-- Replacing it with **stabilized exponential forgetting** (`decay = 0.99`) immediately flips `abrupt_switch_O5` from `1583.5` → **`1462.7` (#1 overall, beating `MoE_1pass` by 16.9 nats and `StdMix` by 78.3 nats!)** while cutting post-switch NLL from `192.5 → 155.9`.
+- However, mathematically `v_t = λ v_hat + (1 - λ) v_{t-1}` **damps the learning rate by ~2×** (Kulhavý projection stabilization) rather than decaying old statistics — so it consistently hurts *slightly* on stationary streams and fails to adapt to abrupt shifts (consistent with Paper D Table II's earlier finding for the 2014 ratio form!).
+- **Crucial fairness control (`StdMix_exp`):** Giving `StdMix` the exact same exponential decay flips `abrupt_switch_O5` even further (**`StdMix_exp_0.98 = 1406.7` vs. `MR_exp_0.99 = 1462.7`**). **Exponential forgetting — not dynamic weights — drove the recovery**, and `StdMix_exp` beats `MR_exp` because `StdMix` decays only the **visited conditional row**, whereas global decay on `MR`'s full joint table erodes unvisited regressor contexts faster (also explaining why `MR_exp_0.99` loses `+82` nats on stationary `context_hmm_O8` vs. only `+6.7` nats for `StdMix_exp_0.99`!).
 
 ![Forgetting Ablation](ablation_forgetting.png)
 
@@ -222,7 +222,9 @@ Adding a single bigram interaction (`tri_012_03` / `tri_012_013`) drops MR from 
 | `beijing_pm25_O6_lag2` | `0.25` (`@200`) / **`0.5` (`@T`)** | `1.0732` / **`0.7408`** | `1.1464` / `0.7506` | `1.0355` / `0.7443` | `1.1090` / `0.7449` |
 | `context_hmm_O8` (5 seeds) | `0.25` (`@100`) / **`0.5` (`@T`)** | `1.9275` / **`1.8169`** | `1.9565` / `1.8225` | `1.9334` / `1.8212` | — |
 
-The **Jeffreys-like prior (`V_0 = 0.5`)** consistently beats uniform `V_0 = 1.0` across all 4 datasets, even pushing MR to **#1 overall** on `beijing_pm25_O6_lag2` (`0.7408`, ahead of both `StdMix 0.7443` and `EmpiricalMarkov 0.7449`).
+The **Jeffreys-like prior (`V_0 = 0.5`)** consistently beats uniform `V_0 = 1.0` across all 4 datasets. On `beijing_pm25_O6_lag2`, MR edges ahead at `T=7998` with `V_0=0.5` (`0.7408` vs. `StdMix 0.7443`, `EmpiricalMarkov 0.7449`), while **`StdMix` remains ahead at `@200` across every tested prior (`1.0355` vs. `1.0732` at `V_0=0.25`)**.
+
+*(Methodological note on `MoE_win32`: in Exp 1 and Exp 3, `MoE_win32` substantially overfit its 32-step replay buffer and trailed `MoE_1pass` heavily; defense slides should highlight the stronger `MoE_1pass` baseline rather than `MoE_win32`.)*
 
 ![Structure and Prior Ablation](ablation_structure_prior.png)
 

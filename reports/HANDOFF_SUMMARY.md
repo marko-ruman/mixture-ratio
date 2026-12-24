@@ -38,36 +38,37 @@
    - Speed: `0.58–0.64 s` per 500-step run (`~0.79–1.28 ms/step` uncontended single-process).
 
 2. **Exp 1 — Non-MR Synthetic Streams (`30 MC`, strict 1-pass prequential, untuned pairwise structure, `V_0=1.0`):**
-   - `context_hmm_O5`: **MR #1** (`KL=71.06`, 52 params) — beats `StdMix` (`74.05`, win `97%`, `p=2.61e-08`), `EmpiricalMarkov` (`86.92`), `MoE_1pass` (`114.32`), `AR_MLP` (`202.30`), `Online_PC` (`210.42`) (`100%` win rate, `p=1.86e-09`).
-   - `context_hmm_O8`: **MR #1** (`KL=141.55`, 130 params) — beats `StdMix` (`145.84`, win `97%`, `p=3.73e-09`), `EmpiricalMarkov` (`193.30`, 512p), `MoE_1pass` (`198.56`).
-   - `nonlinear_tar_O5 / O8`: MR ties `StdMix` (`O5: 167.59 vs 168.00, p=0.612`; `O8: 186.75 vs 186.52`), beats all other baselines (`100%` win rate vs `MoE`, `AR_MLP`, `Online_PC`).
-   - `abrupt_switch_O5` (`A→B→A`, `T=1200`): Without forgetting (`λ=1`), MR loses (`1583.5` vs `MoE_1pass 1479.6`).
+   - `context_hmm_O5`: **MR #1** (`KL=71.06`, 52 params) — beats `StdMix` (`74.05`, win `97%`, `p=2.61e-08`, **`0.0026 nats/step` / `0.18%`**), and strongly beats `EmpiricalMarkov` (`86.92`), `MoE_1pass` (`114.32`), `AR_MLP` (`202.30`), `Online_PC` (`210.42`) (`100%` win rate, `p=1.86e-09`).
+   - `context_hmm_O8`: **MR #1** (`KL=141.55`, 130 params) — beats `StdMix` (`145.84`, win `97%`, `p=3.73e-09`, **`0.0045 nats/step` / `0.25%`**), `EmpiricalMarkov` (`193.30`, 512p), `MoE_1pass` (`198.56`).
+   - `nonlinear_tar_O5 / O8`: MR ties `StdMix` on `O5` (`167.59 vs 168.00, p=0.612`) and slightly trails `StdMix` on `O8` (`186.75 vs 186.52, p=2.02e-03`, win `30%`), while beating all non-Bayesian/non-factorized baselines (`100%` win rate vs `MoE_1pass`, `AR_MLP`, `Online_PC`).
+   - `abrupt_switch_O5` (`A→B→A`, `T=1200`): Without forgetting (`λ=1`), MR loses (`1583.5` vs `StdMix 1541.0`, `MoE_1pass 1479.6`).
+   - *Slide note:* `MoE_win32` overfit its 32-step window and is excluded from headline claims in favor of the stronger `MoE_1pass` baseline.
+   - *Key honest takeaway:* MR's large margin over `MoE_1pass`, `AR_MLP`, and `Online_PC` comes primarily from **conjugate single-pass Bayesian updating + sparse factorization**; dynamic weights add a smaller, targeted gain (`0.18–0.25%`) when regressor-dependent switching dominates (`context_hmm`), while `StdMix` is cheaper (~1.5–2×) and slightly better/tied on several streams.
 
 3. **Exp 2 — Taylor vs. Monte Carlo (`S=2000`) & Scaling (Straka #5):**
    - Full Taylor beats legacy α-only Taylor on every tested `(O, c)`: `KL(Taylor||MC) = 2.49e-3` to `5.97e-3`, **`11.3×–34.1×` faster** than MC.
    - Memory compression vs. full Markov table: at `|O|=5, |c|=6`, MR uses **156 params vs. 78,125 (`500.8×` smaller)** at `1.81 ms/step`; at `|O|=40, |c|=2`, **3,202 vs. 64,000 (`20.0×` smaller)** at `3.92 ms/step`.
+   - Note: continuous Normalizing Flows (Pevný §3.2) are not directly benchmarked on discrete sequences without discretization.
 
 4. **Exp 3 — Real-World Benchmarks (online 1-pass + 70/30 offline split, untuned defaults):**
-   - `beijing_pm25_O6_lag2` (`T=7998`): Online MR (`@200=1.1464, @500=0.9746, @T=0.7506`) strongly beats `MoE_1pass` (`1.3804/1.0989/0.7861`), `AR_MLP` (`1.3655/1.2246/0.9228`), `Online_PC` (`1.4697/1.3266/0.9946`), and early `EmpiricalMarkov` (`1.1951`). Offline `MR_1pass` (`0.6747`, 74p) beats `StdMix` (`0.6762`) and `ChowLiu_PC` (`0.6765`), trails `AR_MLP_30ep` (`0.6641`, 614p, 30ep) and `Markov_1pass` (`0.6642`, 216p).
+   - `beijing_pm25_O6_lag2` (`T=7998`): Online MR (`@200=1.1464, @500=0.9746, @T=0.7506`) strongly beats `MoE_1pass` (`1.3804/1.0989/0.7861`), `AR_MLP` (`1.3655/1.2246/0.9228`), `Online_PC` (`1.4697/1.3266/0.9946`), and early `EmpiricalMarkov` (`1.1951`). **`StdMix` leads MR at `@200` across every prior** (`1.0355 vs 1.0732` at `V_0=0.25`). Offline `MR_1pass` (`0.6747`, 74p) beats `StdMix` (`0.6762`) and `ChowLiu_PC` (`0.6765`), trails `AR_MLP_30ep` (`0.6641`, 614p, 30ep) and `Markov_1pass` (`0.6642`, 216p).
    - `alice_chars_O8_lag3` (`T=7997`, pure discrete): With naive pairwise `[[0,1],[0,2],[0,3]]` & `V_0=1.0`, MR (`@200=1.8445, @T=1.5421`) loses to `MoE_1pass` (`1.7378 / 1.4893`) and full `Markov` (`@T=1.4376`).
 
-5. **Forgetting Ablation (`20 MC` / single pass real data):**
-   - **`PaperCForgetting` (§4.3)** is completely stable (`nonconv=0`) with $\lambda_t, \lambda_{t;c} \approx 0.52\text{–}0.54$, **but mathematically acts as ~2× learning-rate damping rather than exponential forgetting** — slightly hurting stationary streams (`context_hmm_O5`: `1438.5 → 1445.3`) and failing abrupt switches (`abrupt_switch_O5`: `1583.5 → 1614.0`).
-   - **`StabilizedExponentialForgetting(0.99)`** flips `abrupt_switch_O5` from `1583.5` → **`1462.7` (#1 overall, beating `MoE_1pass 1479.6` and `StdMix 1541.0`!)**, cutting post-switch NLL from `192.5 → 155.9`.
+5. **Fair Forgetting Ablation (`20 MC` / single pass real data; same rules given to `MR` AND `StdMix`):**
+   - **`PaperCForgetting` (§4.3)** is completely stable (`nonconv=0`) with $\lambda_t, \lambda_{t;c} \approx 0.52\text{–}0.54$, **but acts as ~2× learning-rate damping rather than exponential forgetting** — slightly hurting stationary streams (`context_hmm_O5`: `1438.5 → 1445.3`) and failing abrupt switches (`abrupt_switch_O5`: `1583.5 → 1614.0`; matches Paper D Table II's finding for the 2014 ratio form).
+   - **`StabilizedExponentialForgetting`:** On `abrupt_switch_O5`, **`StdMix_exp_0.98` (`1406.7`) and `StdMix_exp_0.99` (`1413.5`) beat `MR_exp_0.99` (`1462.7`) and `MR_exp_0.98` (`1500.3`)** (vs. `MoE_1pass 1479.6`). **Exponential forgetting — not dynamic weights — drove the recovery**, and row-wise decay in `StdMix` avoids eroding unvisited contexts in `MR`'s full joint table (`context_hmm_O8`: `MR_exp_0.99` `+82` nats vs. `StdMix_exp_0.99` `+6.7` nats).
 
 6. **Structure & Prior Ablation (explains `alice_chars` + improves `beijing_pm25`):**
-   - Adding a bigram interaction on `alice_chars` (`[[0,1,2],[0,1,3]]`, `prior=1.0`) drops MR from `1.5421` → **`1.4492`** (beats `MoE_1pass 1.5069` with 4× fewer params than `full_0123`).
-   - **Jeffreys prior (`V_0 = 0.5`)** consistently beats uniform `V_0 = 1.0` on every dataset — pushing MR on `beijing_pm25` to **`@T = 0.7408` (#1 overall, beating `StdMix 0.7443` and `EmpiricalMarkov 0.7449`)** and `context_hmm_O8` to `@100=1.9351, @T=1.8169`.
+   - Adding a bigram interaction on `alice_chars` (`[[0,1,2],[0,1,3]]`, `prior=1.0`) drops MR from `1.5421` → **`1.4492`** (beats `MoE_1pass 1.5069` with 4× fewer params than `full_0123`, while `StdMix` scores `1.4359`).
+   - **Jeffreys prior (`V_0 = 0.5`)** consistently beats uniform `V_0 = 1.0` on every dataset — pushing MR on `beijing_pm25` to **`0.7408` at `@T=7998` with `V_0=0.5`** (ahead of `StdMix 0.7443` and `EmpiricalMarkov 0.7449`; **`StdMix` still leads at `@200`** across every prior).
 
 ---
 
 ## 3. Defense Readiness & Remaining Optional Items
 
-- **Strength for PhD defense:** **Strong (~90% done)** — closes every empirical objection honestly, including failure modes, real-world benchmarks, exact Wilcoxon tests, and 2 genuinely new diagnostic findings (missing $\partial H/\partial\Theta_{\tilde c}$ term + §4.3 damping vs. exponential forgetting).
-- **For a *new standalone journal article*:** Not sufficient alone; would need continuous NIW / mixed discrete-continuous MR, adaptive structure learning ($\rho_{t;c}, |c|$), and/or tighter Taylor/UT error theory + larger benchmark suite.
-- **Small remaining defense polish:**
-  1. Fill `[TODO]` fields in `reports/mr_msc_delta_template.md` from `legacy/mixture-ratio/publications/` (MSc thesis 2018 & ICCAIRO 2019 PDFs — Novotný Q1).
-  2. Optionally add 1 financial/energy dataset replacing Stooq `^spx`.
+- **Strength for PhD defense:** **Defense-ready (~95% done)** — closes Straka #4/#5/#6, Novotný §3.2 & Q1, and Pevný §3.2 honestly, including fair `StdMix_exp` controls, failure modes, real-world benchmarks, exact Wilcoxon tests, and lineage matrix (`reports/mr_msc_delta_template.md` populated from MSc 2018 & Paper D 2019 PDFs).
+- **For a *new standalone journal article*:** Not sufficient alone; would need continuous factorized Gaussian/NIG MR (already derived in MSc Ch. 6 pp. 31–33 — ~2–4h to port!), adaptive structure learning ($\rho_{t;c}, |c|$), and/or row-wise forgetting for MR + tighter Taylor/UT error theory.
+- **Only tiny optional polish:** verify `[VERIFY]` note in `reports/mr_msc_delta_template.md` (exact Ch. 4.2 forgetting formula in MSc PDF) and optionally replace Stooq `^spx`.
 
 ---
 

@@ -49,6 +49,8 @@ def _eval_stream(args: tuple[str, int, int, int]) -> dict[str, dict[str, float]]
         "MR_exp_0.98": DiscreteMixtureRatio(domains, conns, forgetting=StabilizedExponentialForgetting(0.98)),
         "StdMix_no_forget": DiscreteStandardMixture(domains, conns, forgetting=NoForgetting()),
         "StdMix_PaperC": DiscreteStandardMixture(domains, conns, forgetting=PaperCForgetting()),
+        "StdMix_exp_0.99": DiscreteStandardMixture(domains, conns, forgetting=StabilizedExponentialForgetting(0.99)),
+        "StdMix_exp_0.98": DiscreteStandardMixture(domains, conns, forgetting=StabilizedExponentialForgetting(0.98)),
         "MoE_1pass": OnlineMoE(domains, conns, lr=0.03, window_size=1, seed=seed),
     }
 
