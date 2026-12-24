@@ -62,6 +62,12 @@
    - Adding a bigram interaction on `alice_chars` (`[[0,1,2],[0,1,3]]`, `prior=1.0`) drops MR from `1.5421` → **`1.4492`** (beats `MoE_1pass 1.5069` with 4× fewer params than `full_0123`, while `StdMix` scores `1.4359`).
    - **Jeffreys prior (`V_0 = 0.5`)** consistently beats uniform `V_0 = 1.0` on every dataset — pushing MR on `beijing_pm25` to **`0.7408` at `@T=7998` with `V_0=0.5`** (ahead of `StdMix 0.7443` and `EmpiricalMarkov 0.7449`; **`StdMix` still leads at `@200`** across every prior).
 
+7. **MR Advantage Showcase (`reports/mr_advantage_showcase.png`, non-MR Paper C §6 switching streams, `V_0=0.5`):**
+   - `rare_fault_O5_lag2` (20 MC): `MR 114.30` vs `StdMix 132.65` (**`-18.4 nats`, `100%` win**, `p=1.9e-06`), `AR_MLP 155.24`.
+   - `state_lag_switch_O5_lag2` (20 MC): `MR 111.44` vs `StdMix 127.93` (**`-16.5 nats`, `95%` win**, `p=1.3e-05`), `MoE_1pass 113.42`.
+   - `rare_fault_O5_lag4` (15 MC): `MR 166.43` vs `StdMix 207.49` (**`-41.1 nats`, `100%` win**, `p=6.1e-05`) and vs `EmpiricalMarkov 249.61` (**`-83.2 nats`, `100%` win**, `104` vs `3,125` params).
+   - *Honest note:* On sharp rare-event overrides (`rare_fault_O5_lag4`), `MoE_1pass` (`113.55`, 204p) beats `MR` (`166.43`, 104p) because its dedicated discriminative gating pushes alarm weights closer to `1`, whereas `MR` beats `MoE_1pass` on noisy/small-data regimes and early on `t < 400–800`.
+
 ---
 
 ## 3. Defense Readiness & Remaining Optional Items
