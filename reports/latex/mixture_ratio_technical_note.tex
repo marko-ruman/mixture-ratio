@@ -13,6 +13,7 @@
 \usepackage{enumitem}
 \usepackage{tabularx}
 \usepackage{placeins}
+\usepackage[skip=5pt,font=small]{caption}
 \usepackage[colorlinks=true,linkcolor=blue!55!black,urlcolor=blue!55!black,citecolor=blue!55!black]{hyperref}
 \def\UrlBreaks{\do\/\do-\do_\do.\do:\do?\do=\do&}
 
@@ -65,13 +66,13 @@
 \maketitle
 
 \begin{abstract}
-\noindent This technical note provides a self-contained, unified mathematical formulation, simplified recursive Bayesian estimation algorithm, and empirical evaluation of discrete, continuous, and arbitrary mixed discrete--continuous Mixture Ratio (MR) models—supporting \emph{both} continuous ($O_t \in \R$) and discrete ($O_t \in \{0,\dots,K_0-1\}$) targets with arbitrary mixed regressors. Building on Ruman (2018 MSc thesis), Ruman \& Kárný (ICCAIRO 2019), and Kárný \& Ruman (\emph{IJACSP} 2021), we present four concrete methodological advances: (i)~a proper, parameter-free, affine-invariant hybrid complement $G_{t;c}(\underline{\rho}_{t;c})$ (uniform on discrete complements, causal 1D NIG reference marginals on continuous complements) that eliminates the Bartlett--Lindley collapse of flat Gaussian complements; (ii)~three algebraic simplifications (exponential-family natural-moment matching, log-space covariance cancellation, and specialized Newton solvers) that collapse six pages of MSc Chapter~6 / Appendix derivations into four closed-form lines plus two tiny guaranteed-convergent Newton solves; (iii)~a natural-precision ($\tau = 1/r$) Taylor expansion of $H(\rho_t, \Theta)$ that removes the $1/(\nu-2)^2$ variance-explosion instability and conserves degrees of freedom to first order; and (iv)~an equation-by-equation errata and forgetting-rule audit. All models pass 33/33 unit tests (exact reductions to $10^{-9}$, finite-difference gradient checks, numerical normalization, and Monte Carlo validation) with zero non-converged updates across $>500{,}000$ recursive steps, and are benchmarked across 3 regimes (strict 1-pass streaming, rolling-window EM, and frozen offline/5-fold CV) against Generative MoE/CWM, Discriminative MoE, Probabilistic Circuits, and Conditional Normalizing Flows.
+\noindent This technical note provides a self-contained, unified mathematical formulation, simplified recursive Bayesian estimation algorithm, and empirical evaluation of discrete, continuous, and arbitrary mixed discrete--continuous Mixture Ratio (MR) models—supporting \emph{both} continuous ($O_t \in \R$) and discrete ($O_t \in \{0,\dots,K_0-1\}$) targets with arbitrary mixed regressors. Building on Ruman (2018 MSc thesis), Ruman \& Kárný (ICCAIRO 2019), and Kárný \& Ruman (\emph{IJACSP} 2021), we present four concrete methodological advances: (i)~a proper, parameter-free, affine-invariant hybrid complement $G_{t;c}(\underline{\rho}_{t;c})$ (uniform on discrete complements, causal 1D Normal--Inverse-Gamma (NIG) reference marginals on continuous complements) that eliminates the Bartlett--Lindley collapse of flat Gaussian complements; (ii)~three algebraic simplifications (exponential-family natural-moment matching, log-space covariance cancellation, and specialized Newton solvers) that collapse six pages of MSc Chapter~6 / Appendix derivations into four closed-form lines plus two tiny guaranteed-convergent Newton solves; (iii)~a natural-precision ($\tau = 1/r$) Taylor expansion of $H(\rho_t, \Theta)$ that removes the $1/(\nu-2)^2$ variance-explosion instability and conserves degrees of freedom (DoF) to first order; and (iv)~an equation-by-equation errata and forgetting-rule audit. All models pass 33/33 unit tests (exact reductions to $10^{-9}$, finite-difference gradient checks, numerical normalization, and Monte Carlo (MC) validation) with zero non-converged updates across $>500{,}000$ recursive steps, and are benchmarked across 3 regimes (strict 1-pass streaming, rolling-window Expectation--Maximization (EM), and frozen offline / 5-fold cross-validation (CV)) against Generative Mixture of Experts / Cluster-Weighted Models (MoE/CWM), Discriminative MoE, Probabilistic Circuits (PCs), and Conditional Normalizing Flows.
 \end{abstract}
 
 \begin{algobox}{Context \& Roadmap for the Reader (Recap Since 2018--2021)}
-\textbf{Background:} Mixture Ratios were introduced in Ruman's 2018 MSc thesis (\emph{Mixture Ratios for Decision Making}, FJFI ČVUT), condensed for discrete Markov chains in Ruman \& Kárný (ICCAIRO 2019), and published as a general exponential-family framework in Kárný \& Ruman (\emph{IJACSP} 2021, 35:660--675, referred to below as \emph{Paper~C}). The key idea is simple: conditioning a \emph{joint} finite mixture over $(O_t, \rho_t)$ produces a ratio of mixtures whose component weights $w_c(\rho_t, \Theta)$ depend dynamically on the regressor $\rho_t$ without introducing extra gating parameters.\\[3pt]
-\textbf{What remained open after Paper~C (2021):} (1)~Only the discrete Markov case had working code; MSc Ch.~6 derived a continuous Gaussian/NIG version on paper (with several hand-derivation typos and an untested ``very flat Gaussian'' complement) that was never implemented, and the mixed discrete--continuous case (Remark~11) existed only as an outline. (2)~Paper~C's component-wise forgetting rule (§4.3) and the 2019 forgetting anomaly (Table~II) were unresolved. (3)~The doctoral thesis opponents requested non-MR data, Taylor-vs.-MC scaling checks, real-world benchmarks, and comparisons with Generative MoE/CWM, Probabilistic Circuits, and Normalizing Flows.\\[3pt]
-\textbf{How to read this note:} \textbf{Section~1} gives the unified discrete/continuous/mixed model from scratch (including a 4-regime taxonomy table and worked example). \textbf{Section~2} solves the continuous/mixed complement problem $G_{t;c}$ (Proposition~1). \textbf{Section~3} derives the simplified Bayes + Kerridge + precision-Taylor updates (Proposition~2) and walks through the exact simplifications and errata relative to MSc~2018 and Paper~C~2021 (§3.5). \textbf{Section~4} summarizes the single-pass algorithm; \textbf{Sections~5--6} present the empirical results and open problems.
+\textbf{Background:} Mixture Ratios (MR) were introduced in Ruman's 2018 MSc thesis (\emph{Mixture Ratios for Decision Making}, FJFI ČVUT), condensed for discrete Markov chains in Ruman \& Kárný (ICCAIRO 2019, referred to below as \emph{Paper~D}), and published as a general exponential-family framework in Kárný \& Ruman (\emph{IJACSP} 2021, 35:660--675, referred to below as \emph{Paper~C}). The key idea is simple: conditioning a \emph{joint} finite mixture over $(O_t, \rho_t)$ produces a ratio of mixtures whose component weights $w_c(\rho_t, \Theta)$ depend dynamically on the regressor $\rho_t$ without introducing extra gating parameters.\\[3pt]
+\textbf{What remained open after Paper~C (2021):} (1)~Only the discrete Markov case had working code; MSc Ch.~6 derived a continuous Gaussian/NIG version on paper (with several hand-derivation typos and an untested ``very flat Gaussian'' complement) that was never implemented, and the mixed discrete--continuous case (Remark~11) existed only as an outline. (2)~Paper~C's component-wise forgetting rule (§4.3) and Paper~D's forgetting anomaly (Table~II) were unresolved. (3)~The doctoral thesis opponents requested non-MR data, Taylor-vs.-MC scaling checks, real-world benchmarks, and comparisons with Generative MoE/CWM, Probabilistic Circuits (PCs), and Normalizing Flows.\\[3pt]
+\textbf{How to read this note:} \textbf{Section~1} gives the unified discrete/continuous/mixed model from scratch (including a 4-regime taxonomy table and worked example). \textbf{Section~2} solves the continuous/mixed complement problem $G_{t;c}$ (Proposition~1). \textbf{Section~3} derives the simplified Bayes + Kerridge + precision-Taylor updates (Proposition~2) and walks through the exact simplifications and errata relative to MSc~2018 and Paper~C~2021 (§3.5). \textbf{Section~4} summarizes the single-pass algorithm; \textbf{Sections~5--6} define all evaluation metrics and statistical tests, catalog all synthetic and real datasets, present the complete empirical results, and summarize open problems.
 \end{algobox}
 
 % ============================================================================
@@ -227,7 +228,7 @@ Place index $0$ \emph{last} in $D_c$, so for observed discrete regressors $\rho_
   M_c(O_t = o \mid \rho_{t;c}, \Theta_c)
   &= \frac{\Theta_{c,D,m_{c,o}} \prod_{i=1}^{|C_c|} \Norm\!\left(\phi_{t;c,i} \,\Big|\, \theta_{c,m_{c,o},i}^\top \tilde\psi_{t;c,i},\, r_{c,m_{c,o},i}\right)}{N_c(\rho_{t;c}, \Theta_c)}.
 \end{align}
-Each component $c$ therefore acts as a sparse, full-covariance Bayesian Quadratic Discriminant Analysis (QDA) classifier conditioned on its active discrete regressors, and the mixture ratio dynamically weights components according to how well their class-marginal regressor densities match $\rho_t$. Notably, when $C=1$ and $|C_0| > 0$, the denominator $H(\rho_t,\Theta) = N_1^{-1}$ does \emph{not} cancel (unlike pure discrete or continuous-target single-component models) because it sums over all $K_0$ class-conditional Gaussians.
+Each component $c$ therefore acts as a sparse, full-covariance Bayesian Quadratic Discriminant Analysis (QDA) classifier conditioned on its active discrete regressors, and the mixture ratio dynamically weights components according to how well their class-marginal regressor densities match $\rho_t$. Notably, when $C=1$ and $|C_1| > 0$, the denominator $H(\rho_t,\Theta) = N_1^{-1}$ does \emph{not} cancel (unlike pure discrete or continuous-target single-component models) because it sums over all $K_0$ class-conditional Gaussians.
 
 \subsection{Conjugate Posterior Family and Exact Single-Step Updates}
 We maintain an independent factorized conjugate posterior over all parameters $\Theta = (\alpha, \{\Theta_{c,D}\}, \{\theta_{c,m,i}, r_{c,m,i}\})$:
@@ -266,7 +267,7 @@ For parameter vector $\theta \in \R^p$ and variance $r > 0$, with sufficient sta
   &= \frac{(2\pi)^{p/2} (\Lambda/2)^{-\nu/2} \Gamma(\nu/2)}{|V_\psi|^{1/2}}.
   \label{eq:nig}
 \end{align}
-This corresponds to $r \sim \IG(\nu/2, \Lambda/2)$ (equivalently precision $\tau = 1/r \sim \operatorname{Gamma}(\nu/2, \Lambda/2)$) and $\theta \mid r \sim \Norm(\hat\theta, r V_\psi^{-1})$. Key moments and the exact predictive distribution are:
+This corresponds to an Inverse-Gamma (IG) variance prior $r \sim \IG(\nu/2, \Lambda/2)$ (equivalently precision $\tau = 1/r \sim \operatorname{Gamma}(\nu/2, \Lambda/2)$) and conditional Gaussian $\theta \mid r \sim \Norm(\hat\theta, r V_\psi^{-1})$, where $V_\psi \succ 0$ is symmetric positive-definite (SPD). Key moments and the exact predictive distribution are:
 \begin{equation}
   \E[\tau] = \E[1/r] = \frac{\nu}{\Lambda}, \qquad
   \E[r] = \frac{\Lambda}{\nu-2}\;(\nu > 2), \qquad
@@ -429,7 +430,7 @@ To prevent overflow/underflow at arbitrary scales, evaluate all log-terms relati
 \end{itemize}
 
 \subsection{Dirichlet Projections and \texorpdfstring{$O(K)$}{O(K)} Sherman--Morrison Solver}
-For any Dirichlet factor with parameter $v$ and sum $A = \sum_k v_k$, minimizing Kerridge inaccuracy yields $\psi(\hat v_k) - \psi(\sum_j \hat v_j) = r_k$, where $r_k = \E_{\tilde P_t}[\ln \pi_k] = r_{0,k} + \Delta r_k$. The exact first-order Taylor terms from $\partial H/\partial \alpha$ and $\partial H/\partial \Theta_{c,D}$ (using $\Cov(X_j, \ln X_k) = (\delta_{jk} - \tilde X_j)/A$) are:
+For any Dirichlet factor with parameter $v$ and total concentration $A = \sum_k v_k$, minimizing Kerridge inaccuracy yields $\psi(\hat v_k) - \psi(\sum_j \hat v_j) = r_k$, where $r_k = \E_{\tilde P_t}[\ln \pi_k] = r_{0,k} + \Delta r_k$. Writing $A_\alpha = \sum_{c=1}^{C} v_{t-1,c}$ (so every auxiliary $\tilde v^{(d)}$ has total concentration $A_\alpha + 1$) and $A_{c,D}^{(d)} = \sum_j \tilde V_{t;c,D,j}^{(d)}$, the exact first-order Taylor terms from $\partial H/\partial \alpha$ and $\partial H/\partial \Theta_{c,D}$ (using $\Cov(X_j, \ln X_k) = (\delta_{jk} - \tilde X_j)/\tilde A$) are:
 \begin{align}
   \Delta r_{\alpha, c} &= \frac{1}{A_\alpha + 1} \sum_{d=1}^{C} w_d \left(1 - \frac{\tilde w_{d,c}}{\tilde\alpha_c^{(d)}}\right), \\
   \Delta r_{c,D,j} &= \sum_{d=1}^{C} \frac{w_d}{A_{c,D}^{(d)}} \left(\tilde w_{d,c} - \sum_{o \in \mathcal{O}} \mathbb{I}[j = m_{c,o}] \frac{\tilde w_{d,c,o}}{\tilde\Theta_{c,D,m_{c,o}}^{(d)}}\right),
@@ -467,12 +468,12 @@ Setting $\nabla \Kerr(\tilde P_t \| \hat P_t) = 0$ yields exact closed-form upda
 Because $g(x) = \ln x - \psi(x)$ is strictly positive and strictly decreasing on $(0,\infty)$ with $g'(x) = x^{-1} - \psi_1(x) < 0$, the bracketed Newton solver for $\nu_{\mathrm{new}}$ converges uniquely (floored at $\nu_{\min} = 2.05$ so predictive variances stay finite).
 
 \paragraph{Why natural precision ($\tau = 1/r$) replaces variance ($r$).}
-Expanding $H(\rho_t, \Theta)$ linearly in the heavy-tailed variance $r \sim \IG(\nu/2, \Lambda/2)$ (Ruman 2018, Ch.~6) introduces $\E[r] = \Lambda/(\nu-2)$ and $\Cov(r, \ln r) = 2\Lambda/(\nu-2)^2$, which diverge as $\nu \to 2^+$. On correlated real-world AR data (Beijing PM2.5), this created a positive-feedback loop driving $\nu_x \to 2.05$ and exploding regressor variances to $r_x \approx 6.5 \times 10^4$ (NLL $+0.0502$).
+Expanding $H(\rho_t, \Theta)$ linearly in the heavy-tailed variance $r \sim \IG(\nu/2, \Lambda/2)$ (Ruman 2018, Ch.~6) introduces $\E[r] = \Lambda/(\nu-2)$ and $\Cov(r, \ln r) = 2\Lambda/(\nu-2)^2$, which diverge as $\nu \to 2^+$. On correlated real-world autoregressive (AR) data (Beijing PM2.5), this created a positive-feedback loop driving $\nu_x \to 2.05$ and exploding regressor variances to $r_x \approx 6.5 \times 10^4$ (mean negative log-likelihood, NLL, $+0.0502$ instead of $-0.0570$).
 
 Switching the expansion point to the \emph{light-tailed natural precision} $\tau = 1/r \sim \operatorname{Gamma}(\nu/2, \Lambda/2)$ with $\tilde\tau = \E[\tau] = \nu/\Lambda$ removes every $1/(\nu-2)$ singularity (all moments are finite for every $\nu > 0$).
 
 \begin{proposition}[Precision-Space Taylor Increments \& DoF Conservation]
-Let a continuous factor entering $N_c$ have auxiliary posterior $\NIG(\tilde\theta, \tilde V_\psi, \tilde\nu, \tilde\Lambda)$ under $\tilde Q_{t;d}$, precision expectation $\tilde\tau = \tilde\nu/\tilde\Lambda$, residual $e = \phi - \tilde\theta^\top\tilde\psi$, and normalized denominator weight $u_{d,c,o} = w_d \tilde w_{d,c,o}$. Expanding $H(\rho_t, \Theta)$ to first order in $(\tau, \theta)$ around $(\tilde\tau, \tilde\theta)$ yields the moment increments
+Let a continuous factor entering $N_c$ have auxiliary posterior $\NIG(\tilde\theta, \tilde V_\psi, \tilde\nu, \tilde\Lambda)$ under $\tilde Q_{t;d}$, precision expectation $\tilde\tau = \tilde\nu/\tilde\Lambda$, residual $e = \phi - \tilde\theta^\top\tilde\psi$, and normalized denominator weight $u_{d,c,o} = w_d \tilde w_{d,c,o}$ (with singleton $o = m_c$ and $\tilde w_{d,c,m_c} = \tilde w_{d,c}$ when $O_t$ is continuous, and per candidate class cell $m_{c,o}$ when $O_t$ is discrete). Expanding $H(\rho_t, \Theta)$ to first order in $(\tau, \theta)$ around $(\tilde\tau, \tilde\theta)$ yields the moment increments
 \begin{align}
   \kappa_d &= \frac{u_{d,c,o}\,(1 - \tilde\tau e^2)}{\tilde\nu}, &
   \Delta s_1 &= \sum_{d=1}^{C} \kappa_d, &
@@ -560,15 +561,15 @@ Table~\ref{tab:errata} collects every algebraic/code discrepancy verified agains
 \textbf{Source location} & \textbf{Original expression / behavior} & \textbf{Corrected expression / fix} & \textbf{Observed effect} \\
 \midrule
 Paper~C Eq.~(21) & $\beta_{t;c}$ printed with $/G_c(\underline{\rho}_{t;c})$ & Multiply by $G_c(\underline{\rho}_{t;c})$ (matches Eq.~20) & Restores algebraic consistency \\[3pt]
-Legacy discrete code & Omitted $\partial H/\partial\Theta_{\tilde c}$ in $L[c+1]$ & Full Taylor cross-term (§3.3) & $-0.667$ nats Gate~0 KL ($+52\%$ gain vs.~\texttt{StdMix}) \\[3pt]
+Legacy discrete code & Omitted $\partial H/\partial\Theta_{\tilde c}$ in $L[c+1]$ & Full Taylor cross-term (§3.3) & $-0.667$ nats Gate~0 Kullback--Leibler (KL) divergence ($+52\%$ gain vs.~\texttt{StdMix}) \\[3pt]
 MSc Eq.~(6.1), p.~31 & $\psi_{ci} = (\phi_{c(i+1)},\dots,\phi_{cn_c})$, empty $\psi_{cn_c}$ & Explicit intercept $1$ in $\tilde\psi_{ci}$ & Unconstrained $\Norm(\mu_c,\Sigma_c)$ \\[3pt]
 MSc Ch.~6, p.~36 & $\partial H/\partial r_{cj}$ missing factor $1/2$ & $-\tilde w_{d,c}(e^2 - \tilde r)/(2\tilde r^2)$ (then $\tau$-form) & Fixes $2\times$ gradient scale error \\[3pt]
 MSc Eq.~(6.27) \& App.~(7.44), p.~63 & Dropped $\partial H/\partial r$ in $L_{ci}^1$ assuming $\E[r-\hat r]=0$ suffices & Retains $\Cov(r,\ln r) = +2\Lambda/(\tilde\nu-2)^2$ (then $\tau$-form: $-2\tilde\tau/\tilde\nu$) & Essential for exact 1-step Taylor vs.~MC agreement \\[3pt]
 MSc Eqs.~(6.28--6.29) \& App.~p.~64 & Printed $+2/(\tilde\nu + 2)$ for $\Cov(r, 1/r)$ & Exact $\Cov(r,1/r) = -2/(\tilde\nu - 2)$ (negative!) & Fixes sign \& denominator error \\[3pt]
 MSc Eqs.~(6.31--6.32), pp.~38--39 & Stray $[1,\dots,1]^\top$ on $b_d$; $[L_{ci}^2]_{kl}$ typo & Replaced cleanly by natural-moment Eq.~\eqref{eq:nig_proj} & Eliminates vector-collapse bug \\[3pt]
 MSc Eq.~(6.34), p.~39 & Stray $\Gamma(\frac{1}{2}\nu)$ and $-1$ in $\nu$ equation & $\ln(\nu/2) - \psi(\nu/2) = s_1 + \ln s_2$ & Prevents factorial overflow; unique root \\[3pt]
-MSc p.~32 \& Alg.~4 (REFIL, p.~34) & Flat Gaussian $P_c(\underline{\psi}_c)$; REFIL typos on lines 7 \& 10 & Causal 1D NIG marginal (Prop.~1) + direct SPD Cholesky rank-1 update \eqref{eq:nig_conj} & Eliminates Bartlett--Lindley collapse; $0$ non-SPD failures \\[3pt]
-Paper~C §4.3 vs.~Paper~D Table~II & Overflow in raw $\Be(\cdot)$; why forgetting hurt stationary runs & Cancel $\Be(\cdot)$ with $I_{-1}$; yields stable $\lambda \approx 0.52$--$0.54$ & Reveals $\sim 2\times$ LR damping (not exp.~forgetting), explaining Paper~D Table~II \\
+MSc p.~32 \& Alg.~4 (REFIL, p.~34) & Flat Gaussian $P_c(\underline{\psi}_c)$; REFIL (square-root Cholesky) typos on lines 7 \& 10 & Causal 1D NIG marginal (Prop.~1) + direct SPD Cholesky rank-1 update \eqref{eq:nig_conj} & Eliminates Bartlett--Lindley collapse; $0$ non-SPD failures \\[3pt]
+Paper~C §4.3 vs.~Paper~D Table~II & Overflow in raw $\Be(\cdot)$; why forgetting hurt stationary runs & Cancel $\Be(\cdot)$ with $I_{-1}$; yields stable $\lambda \approx 0.52$--$0.54$ & Reveals $\sim 2\times$ learning-rate (LR) damping (not exp.~forgetting), explaining Paper~D Table~II \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -610,8 +611,30 @@ scalars. For discrete lag-$n$ models, pairwise components scale linearly in $n$ 
 \section{Empirical and Statistical Evaluation}
 % ============================================================================
 
-\paragraph{Experimental protocol.}
-All online evaluations are strictly causal, single-pass, and prequential: at every step $t$, each model predicts $P(O_t \mid \rho_t, D^{t-1})$ and is scored by negative log-likelihood $-\ln P(O_t \mid \rho_t, D^{t-1})$ \emph{before} observing $O_t$ or updating its state. Continuous feature standardization uses only an initial causal warmup window ($40$--$200$ rows), and all continuous regression NLLs are converted back to \emph{original target units} via the exact Jacobian $+\ln\mathrm{sd}_y$. Forgetting is disabled ($\lambda=1$) except in the explicit forgetting ablation. All 33 unit tests pass in 12.2\,s, covering $O(K)$ Dirichlet and unique $\nu$ roundtrips, exact reductions of \texttt{MixedMixtureRatio} to discrete and Gaussian MR ($10^{-9}$), central finite-difference checks of $\nabla \ln H$, numerical density normalization ($\int p(y\mid x)\,dy = 1$), affine invariance, 1-step Taylor vs.~$S=20{,}000$ Monte Carlo checks, 150-step non-explosion, and statistical test implementations.
+\paragraph{Experimental protocol, evaluation metrics, and statistical tests.}
+All online evaluations are strictly causal, single-pass, and prequential: at every step $t = 1,\dots,T$, each model outputs its predictive probability mass or density $\hat P_t(O_t) \equiv \hat P(O_t \mid \rho_t, D^{t-1})$ and is scored \emph{before} observing $O_t$ or updating its state. Continuous feature standardization uses only an initial causal warmup window ($40$--$200$ rows), and all continuous regression scores are transformed back to \emph{original target units} via the exact change-of-variables Jacobian $+\ln\mathrm{sd}_y$. Forgetting is disabled ($\lambda=1$) except in the explicit forgetting ablation. All 33 unit tests pass in 12.2\,s (covering $O(K)$ Dirichlet and unique $\nu$ roundtrips, exact reductions of \texttt{MixedMixtureRatio} to discrete and Gaussian MR within $10^{-9}$, central finite-difference checks of $\nabla \ln H$, numerical density normalization $\int p(y\mid x)\,dy = 1$, affine invariance, 1-step Taylor vs.~$S=20{,}000$ MC checks, 150-step non-explosion, and statistical test implementations).
+
+Throughout the tables and figures below, all metrics are defined mathematically as follows:
+\begin{itemize}
+  \item \textbf{Negative Log-Likelihood (NLL; lower is better, measured in natural logarithms / nats):} For a stream of length $T$, the cumulative and mean prequential NLL are
+  \begin{equation}
+    \mathrm{NLL}_{\mathrm{cum}}(T) = -\sum_{t=1}^{T} \ln \hat P(O_t \mid \rho_t, D^{t-1}),
+    \qquad
+    \overline{\mathrm{NLL}}(T) = \frac{1}{T}\mathrm{NLL}_{\mathrm{cum}}(T).
+    \label{eq:nll_def}
+  \end{equation}
+  For continuous targets, $\hat P$ is a probability density, so $\overline{\mathrm{NLL}}$ can be negative when predictive density exceeds $1$ in the target's units; \emph{more negative is still strictly better}. On synthetic generators with known oracle distribution $E(O_t\mid\rho_t)$, prequential NLL equals the oracle's irreducible entropy plus the cumulative \textbf{Kullback--Leibler (KL) divergence} (lower is better; zero iff $\hat P = E$):
+  \begin{equation}
+    \E_E\!\left[\mathrm{NLL}_{\mathrm{cum}}(T)\right]
+    = \sum_{t=1}^{T} \underbrace{\int E(o\mid\rho_t)\ln\frac{E(o\mid\rho_t)}{\hat P(o\mid\rho_t,D^{t-1})}\,do}_{\KL(E_t \,\|\, \hat P_t)}
+      + \sum_{t=1}^{T} H\!\big(E(\cdot\mid\rho_t)\big).
+    \label{eq:nll_kl}
+  \end{equation}
+  \item \textbf{Root Mean Squared Error (RMSE; lower is better, original target units):} For continuous targets with causal predictive mean $\hat\mu_t = \E_{\hat P}[O_t \mid \rho_t, D^{t-1}]$,
+  $\mathrm{RMSE} = \sqrt{\frac{1}{T}\sum_{t=1}^{T}(O_t - \hat\mu_t)^2}$.
+  \item \textbf{Binary Classification Calibration and Discrimination:} For binary targets $y_t \in \{0,1\}$ with predicted probability $\hat p_t = \hat P(O_t=1\mid\rho_t,D^{t-1})$ and hard label $\hat y_t = \mathbb{I}[\hat p_t \ge 0.5]$, we report the \textbf{Brier score} (proper quadratic probability score; \emph{lower is better}), $\mathrm{Brier} = \frac{1}{T}\sum_{t=1}^T(\hat p_t - y_t)^2$; \textbf{Accuracy (Acc; higher is better)}, $\mathrm{Acc} = \frac{1}{T}\sum_{t=1}^T \mathbb{I}[\hat y_t = y_t]$; and \textbf{F1-score (F1; higher is better)}, $\mathrm{F1} = \frac{2\,\mathrm{TP}}{2\,\mathrm{TP}+\mathrm{FP}+\mathrm{FN}}$ (harmonic mean of precision and recall).
+  \item \textbf{Statistical Significance Tests:} On correlated single time-series streams, standard independent-sample tests are anti-conservative; we therefore apply the \textbf{Diebold--Mariano (DM) test with Newey--West Heteroskedasticity and Autocorrelation Consistent (HAC) Bartlett variance}. Given step-wise NLL differences $d_t = \ell_t^{(A)} - \ell_t^{(B)}$ with mean $\bar d$, sample autocovariances $\hat\gamma_k = \frac{1}{T}\sum_{t=k+1}^{T}(d_t - \bar d)(d_{t-k} - \bar d)$, bandwidth $L = \lfloor T^{1/3}\rfloor$, and long-run variance $\hat\Omega = \hat\gamma_0 + 2\sum_{k=1}^{L}(1 - \frac{k}{L+1})\hat\gamma_k$, the test statistic is $z_{\mathrm{DM}} = \bar d / \sqrt{\hat\Omega / T} \xrightarrow{d} \Norm(0,1)$, paired with \textbf{circular moving-block bootstrap 95\% confidence intervals (CIs)} of block length $L$. Across independent MC replicates or random stream permutations of independent and identically distributed (i.i.d.) tabular datasets, we apply the non-parametric \textbf{paired Wilcoxon signed-rank test}. Within every benchmark task, p-values across competing baselines are adjusted via the \textbf{Holm--Bonferroni} step-down procedure ($p_{\mathrm{Holm}}$). Solver reliability is reported as total \textbf{non-converged (\texttt{nc})} Newton steps and Taylor backtracking fraction (\texttt{Damped}).
+\end{itemize}
 
 \subsection{Complete Catalog of Synthetic Generators and Real-World Datasets}
 
@@ -627,8 +650,8 @@ Tables~\ref{tab:synth_catalog} and~\ref{tab:real_catalog} document every synthet
 \textbf{Generator} & \textbf{Type / Scale} & \textbf{Exact generating mechanism} & \textbf{Experiments \& Purpose} \\
 \midrule
 Paper~C §5.3 ($E=M, S, \underline{M}$) & Discrete, $|O|=5$, lag-2, $T=500$ & Exact Paper~C Table~1 setup: 2-component pairwise MR (random $\Theta_M$), 2-component \texttt{StdMix} (random $\Theta_S$), and reconstructed fixed dynamic-weight $\underline{\Theta}_M$. & Gate~0 (200 MC): verify exact Paper~C alignment \& $\partial H/\partial\Theta_{\tilde c}$ fix \\[4pt]
-\texttt{context\_hmm} & Discrete non-MR, $|O|\in\{5,8\}$, $T=1000$ & 3-state hidden Markov chain whose regime transitions depend on $(O_{t-1}, O_{t-2})$; distinct emissions per regime (cyclic drift, lag-2 reversion, polarized bimodal). & Exp~1 (30 MC): non-MR partial observability \& regime switching \\[4pt]
-\texttt{nonlinear\_tar} & Discrete non-MR, $|O|\in\{5,8\}$, $T=1000$ & Discretized nonlinear heteroscedastic Threshold AR(2) with 3 piecewise regimes (linear, sinusoidal, negative reversion; $\sigma\in\{0.35,0.65,0.90\}$). & Exp~1 (30 MC): smooth nonlinear non-MR test \\[4pt]
+\texttt{context\_hmm} & Discrete non-MR, $|O|\in\{5,8\}$, $T=1000$ & 3-state Hidden Markov Model (HMM) whose regime transitions depend on $(O_{t-1}, O_{t-2})$; distinct emissions per regime (cyclic drift, lag-2 reversion, polarized bimodal). & Exp~1 (30 MC): non-MR partial observability \& regime switching \\[4pt]
+\texttt{nonlinear\_tar} & Discrete non-MR, $|O|\in\{5,8\}$, $T=1000$ & Discretized nonlinear heteroscedastic Threshold Autoregressive (TAR(2)) process with 3 piecewise regimes (linear, sinusoidal, negative reversion; $\sigma\in\{0.35,0.65,0.90\}$). & Exp~1 (30 MC): smooth nonlinear non-MR test \\[4pt]
 \texttt{abrupt\_switch} & Discrete non-MR, $|O|=5$, $T=1200$ & 3-phase non-stationary stream $A \to B \to A$ switching transition kernels abruptly at $t=400$ and $t=800$. & Exp~1 (30 MC) \& fair forgetting ablation (20 MC) \\[4pt]
 \texttt{rare\_fault} & Discrete non-MR, $|O|=5$, lag-2/4, $T=1000$ & Calm lag-1 dynamics overridden sharply by a rare trigger state at lag-2 or lag-4 ($O_{t-L}=4 \implies$ fault kernel). & MR advantage showcase (20 MC): dynamic gating vs.~\texttt{StdMix} \\[4pt]
 \texttt{state\_lag\_switch} & Discrete non-MR, $|O|=5$, lag-2, $T=1000$ & Deterministic context-gated lag switch: follows lag-1 when $O_{t-1}\in\{0,1\}$ and lag-2 otherwise. & MR advantage showcase (20 MC): regressor-dependent gating \\[4pt]
@@ -650,10 +673,10 @@ Paper~C §5.3 ($E=M, S, \underline{M}$) & Discrete, $|O|=5$, lag-2, $T=500$ & Ex
 \textbf{Dataset (Tasks)} & \textbf{Type / Size} & \textbf{Target \& Regressors / Preprocessing} & \textbf{Public Source URL} \\
 \midrule
 \textbf{Alice's Adventures} (Exp~3, struct.~abl.) & Pure discrete text, $|O|=8$, $T=7997$ & Next character class (\{space, vowel, rare/common cons., punct.\}) from lag-1..3 (zero binning). & \url{https://www.gutenberg.org/cache/epub/11/pg11.txt} \\[4pt]
-\textbf{UCI Beijing PM2.5} (Exp~3, C3, M1, M2) & Discrete ($|O|=6$), cont., mixed reg.\ \& cls., $T\in\{5000,7998\}$ & (i)~6 causal-quantile bins (lag-2); (ii)~continuous $\ln(1+\text{pm2.5})$ (lag-2/3); (iii)~mixed w/\ discrete \texttt{cbwd} (4) + \texttt{DEWP, Iws}; (iv)~binary EPA hazard ($\text{pm2.5}\ge 150$, 22\%+). & \url{https://archive.ics.uci.edu/ml/machine-learning-databases/00381/PRSA_data_2010.1.1-2014.12.31.csv} \\[4pt]
+\textbf{UCI Beijing PM2.5} (Exp~3, C3, M1, M2) & Discrete ($|O|=6$), cont., mixed reg.\ \& cls., $T\in\{5000,7998\}$ & University of California, Irvine (UCI) air quality: (i)~6 causal-quantile bins (lag-2); (ii)~continuous $\ln(1+\text{pm2.5})$ (lag-2/3); (iii)~mixed w/\ discrete \texttt{cbwd} (4) + \texttt{DEWP, Iws}; (iv)~binary U.S.\ Environmental Protection Agency (EPA) hazard ($\text{pm2.5}\ge 150$, 22\%+). & \url{https://archive.ics.uci.edu/ml/machine-learning-databases/00381/PRSA_data_2010.1.1-2014.12.31.csv} \\[4pt]
 \textbf{UCI Household Power} [18] (3-regime) & Continuous time series, $T=5000$ & Minute-level \texttt{Global\_active\_power} (kW) from lag-1..3 (Papamakarios et al.~2017 UCI \texttt{Power}). & \url{https://archive.ics.uci.edu/ml/machine-learning-databases/00235/household_power_consumption.zip} \\[4pt]
-\textbf{WTI Crude Oil} (R1, 3-regime) & Continuous finance, $T=5000$ & Daily log-returns $\Delta\ln P_t$ from lag-1..3 (includes 2020 crash; echoes Paper~C Ref.~[54]). & \url{https://raw.githubusercontent.com/datasets/oil-prices/main/data/wti-daily.csv} \\[4pt]
-\textbf{ETTh1 Transformer} (R2) & Continuous energy, $T=5000$ & Hourly oil temperature (\texttt{OT}, $^\circ$C) from $\text{OT}_{t-1}, \text{OT}_{t-2}$ and loads \texttt{HUFL, MUFL, LUFL}. & \url{https://raw.githubusercontent.com/zhouhaoyi/ETDataset/main/ETT-small/ETTh1.csv} \\[4pt]
+\textbf{WTI Crude Oil} (R1, 3-regime) & Continuous finance, $T=5000$ & West Texas Intermediate (WTI) daily log-returns $\Delta\ln P_t$ from lag-1..3 (includes 2020 crash; echoes Paper~C Ref.~[54]). & \url{https://raw.githubusercontent.com/datasets/oil-prices/main/data/wti-daily.csv} \\[4pt]
+\textbf{ETTh1 Transformer} (R2) & Continuous energy, $T=5000$ & Electricity Transformer Temperature hourly (ETTh1) oil temperature (\texttt{OT}, $^\circ$C) from $\text{OT}_{t-1}, \text{OT}_{t-2}$ and loads \texttt{HUFL, MUFL, LUFL}. & \url{https://raw.githubusercontent.com/zhouhaoyi/ETDataset/main/ETT-small/ETTh1.csv} \\[4pt]
 \textbf{Monthly Sunspots} (R3, 3-regime) & Continuous cycle, $T=2817$ & Monthly solar activity $\ln(1 + \text{sunspots})$ from lag-1..3 (nonlinear 11-year cycle). & \url{https://raw.githubusercontent.com/jbrownlee/Datasets/master/monthly-sunspots.csv} \\[4pt]
 \textbf{Seattle Weather} (R4a cls., R4b reg.) & Mixed time series, $T=1460$ & Lag-1 discrete weather (5) + continuous $T_{\max}, T_{\min}, \text{wind}, \ln(1+\text{precip})$ $\to$ binary rain (48\%+) \& continuous $T_{\max}$ ($^\circ$C). & \url{https://raw.githubusercontent.com/vega/vega-datasets/main/data/seattle-weather.csv} \\[4pt]
 \textbf{Titanic Survival} (R5, 5-fold CV) & Mixed tabular cls., $N=712$ & Binary survival from discrete \texttt{pclass} (3), \texttt{sex} (2), \texttt{embarked} (3) + continuous \texttt{age}, $\ln(1+\text{fare})$, \texttt{sibsp}. & \url{https://raw.githubusercontent.com/mwaskom/seaborn-data/master/titanic.csv} \\[4pt]
@@ -669,7 +692,8 @@ Paper~C §5.3 ($E=M, S, \underline{M}$) & Discrete, $|O|=5$, lag-2, $T=500$ & Ex
 
 \begin{table}[ht]
 \centering\footnotesize
-\caption{Gate 0: Paper C §5.3 Table 1 check ($|O|=5, |c|=2, T=500$, 200 MC runs, $\Delta = D(E\|M)-D(E\|S)$).}
+\caption{Gate 0: Verification against Paper~C §5.3 Table~1 ($|O|=5$, $|c|=2$ pairwise components, $T=500$, 200 MC runs). Reports $\Delta = \KL(E\|M)-\KL(E\|S)$ (mean / median / standard deviation (std)); \emph{negative values mean MR beats constant-weight \texttt{StdMix}}.}
+\label{tab:gate0}
 \begin{tabular}{@{}lccc@{}}
 \toprule
 Case & Paper C Table 1 (mean / med / std) & This implementation ($\lambda=1$) & Non-conv (MR/Std) \\
@@ -686,17 +710,17 @@ $E=\underline{M}$ (reconstructed$^*$) & $-9.1191 / -9.0598 / 2.0317$ & $-1.7904 
   \centering
   \includegraphics[width=0.49\linewidth]{exp2_taylor_vs_mc.png}\hfill
   \includegraphics[width=0.49\linewidth]{exp2_scaling_O_c.png}
-  \caption{\textbf{Left:} Full first-order Taylor beats legacy $\alpha$-only Taylor against $S=2000$ Monte Carlo across every tested $(|O|,|c|)$ with $\KL(\text{Taylor}\|\text{MC}) \in [2.5\times 10^{-3}, 6.0\times 10^{-3}]$ at $11.3\times$--$34.1\times$ speedup. \textbf{Right:} Runtime scales linearly in $|c|$ ($0.82$--$1.81$\,ms/step) while parameter count achieves up to $500.8\times$ compression vs.~a full Markov table.}
+  \caption{\textbf{Exp 2: Taylor approximation accuracy, speedup, and scaling (12 MC runs, $T=200$, $V_0=1$, $\lambda=1$).} \textbf{Left two panels:} Mean $\KL(\text{MC}\,\|\,\text{Approx})$ (log scale, \emph{lower is better}) comparing our full first-order Taylor projection (blue) against the legacy $\alpha$-only Taylor code (orange) using $S=2{,}000$ exact importance-weighted MC samples across four $(|O|,|c|)$ grids, alongside the wall-clock speedup factor (\emph{higher is better}). Full Taylor matches MC to $[2.5\times 10^{-3}, 6.0\times 10^{-3}]$ nats with $11.3\times$--$34.1\times$ speedup. \textbf{Right two panels:} Per-step CPU runtime vs.~component count $|c|$ at $|O|=5$ (linear scaling: $0.82$--$1.81$\,ms/step) and total parameter count vs.~alphabet size $|O|$ at $|c|=2$ (log scale), illustrating up to $500.8\times$ compression vs.~a full Markov table ($156$ vs.~$78{,}125$ parameters at $|O|=5, |c|=6$).}
   \label{fig:exp2}
 \end{figure}
 
-\paragraph{Exp 1: Discrete non-MR benchmarks, dynamic-weight showcase, and fair forgetting.}
-Table~\ref{tab:exp1} reports the full 30-MC discrete non-MR suite (pairwise connections, $V_0=1$, $\lambda=1$). MR ranks \#1 on \texttt{context\_hmm} ($|O|=5$: KL $71.06$ vs.~$\mathrm{StdMix}$ $74.05$, $97\%$ win, $p=2.6\times 10^{-8}$; $|O|=8$: $141.55$ vs.~$145.84$, $97\%$ win, $p=3.7\times 10^{-9}$) and beats $\mathrm{MoE_{1pass}}$, $\mathrm{AR\text{-}MLP}$, $\mathrm{EmpiricalMarkov}$, and $\mathrm{Online\_PC}$ on $100\%$ of runs ($p=1.9\times 10^{-9}$), while tying \texttt{StdMix} on \texttt{nonlinear\_tar\_O5} and trailing slightly on \texttt{nonlinear\_tar\_O8}. On sharp regressor-dependent switching streams (Fig.~\ref{fig:disc_show}, left), MR opens a decisive gap over constant-weight $\mathrm{StdMix}$: \textbf{$-18.4$ nats} ($100\%$ win) on \texttt{rare\_fault\_lag2}, \textbf{$-16.5$ nats} ($95\%$ win) on \texttt{state\_lag\_switch}, and \textbf{$-41.1$ nats} ($100\%$ win) on \texttt{rare\_fault\_lag4} (also $-83.2$ nats vs.~full 3{,}125-state Markov; note \texttt{MoE\_1pass} reaches $113.55$ vs.~MR $166.43$ on deterministic \texttt{rare\_fault\_lag4}). On \texttt{abrupt\_switch\_O5} ($A\to B\to A$, Fig.~\ref{fig:disc_show}, right), applying the \emph{exact same} exponential forgetting rule to both models reveals that $\mathrm{StdMix}_{\exp}$ ($1406.7$ at decay $0.98$, $1413.5$ at $0.99$) beats $\mathrm{MR}_{\exp}$ ($1462.7$ at $0.99$): global decay on MR's joint table erodes unvisited regressor contexts faster than row-wise decay on $\mathrm{StdMix}$.
+\paragraph{Exp 1: Discrete non-MR benchmarks, small-data prefixes, dynamic-weight showcase, and fair forgetting.}
+Table~\ref{tab:exp1} and Fig.~\ref{fig:exp1_small} report the full 30-MC discrete non-MR suite (default pairwise connections, $V_0=1$, $\lambda=1$), comparing \texttt{MR} against constant-weight \texttt{StdMix}, single-pass softmax-gated \texttt{MoE\_1pass}, full-table \texttt{EmpiricalMarkov} (Laplace-smoothed), single-pass autoregressive Multilayer Perceptron (\texttt{AR\_MLP\_1pass}), and an online discrete Probabilistic Circuit (\texttt{Online\_PC}). MR ranks \#1 on \texttt{context\_hmm} ($|O|=5$: KL $71.06$ vs.~$\mathrm{StdMix}$ $74.05$, $97\%$ win, $p=2.6\times 10^{-8}$; $|O|=8$: $141.55$ vs.~$145.84$, $97\%$ win, $p=3.7\times 10^{-9}$) and beats \texttt{MoE\_1pass}, \texttt{AR\_MLP\_1pass}, \texttt{EmpiricalMarkov}, and \texttt{Online\_PC} on $100\%$ of runs ($p=1.9\times 10^{-9}$), while tying \texttt{StdMix} on \texttt{nonlinear\_tar\_O5} and trailing slightly on \texttt{nonlinear\_tar\_O8}. As Fig.~\ref{fig:exp1_small} highlights, both conjugate Bayesian sparse models (\texttt{MR} and \texttt{StdMix}) dominate early small-data prefixes ($t \le 100$ and $t \le 300$) across all five streams. On sharp regressor-dependent switching streams (Fig.~\ref{fig:mr_showcase}), MR opens a decisive gap over constant-weight $\mathrm{StdMix}$: \textbf{$-18.4$ nats} ($100\%$ win) on \texttt{rare\_fault\_lag2}, \textbf{$-16.5$ nats} ($95\%$ win) on \texttt{state\_lag\_switch}, and \textbf{$-41.1$ nats} ($100\%$ win) on \texttt{rare\_fault\_lag4} (also $-83.2$ nats vs.~full 3{,}125-state Markov; note \texttt{MoE\_1pass} reaches $113.55$ vs.~MR $166.43$ on deterministic \texttt{rare\_fault\_lag4}). On \texttt{abrupt\_switch\_O5} ($A\to B\to A$, Fig.~\ref{fig:forgetting}), applying the \emph{exact same} exponential forgetting rule to both models reveals that $\mathrm{StdMix}_{\exp}$ ($1406.7$ at decay $0.98$, $1413.5$ at $0.99$) beats $\mathrm{MR}_{\exp}$ ($1462.7$ at $0.99$): global decay on MR's joint table erodes unvisited regressor contexts faster than row-wise decay on $\mathrm{StdMix}$, while Paper~C §4.3's rule ($\lambda \approx 0.52$--$0.54$) slightly degrades both stationary and non-stationary streams by acting as $\sim 2\times$ LR damping.
 
 \begin{table}[ht]
 \centering\scriptsize
 \setlength{\tabcolsep}{4pt}
-\caption{Exp 1: Discrete non-MR benchmarks (30 MC runs, default pairwise connections, $V_0=1$, $\lambda=1$). Cumulative NLL (exact cumulative KL to oracle in parentheses); \texttt{nonconverged=0} everywhere.}
+\caption{Exp 1: Discrete non-MR benchmarks (30 MC runs, default pairwise connections, $V_0=1$, $\lambda=1$). Cumulative NLL over $T$ steps (exact cumulative KL to oracle in parentheses; \emph{lower is better}); \texttt{nc=0} everywhere.}
 \label{tab:exp1}
 \begin{tabular}{@{}lcccccc@{}}
 \toprule
@@ -713,19 +737,32 @@ Stream ($T$) & \texttt{MR} & \texttt{StdMix} & \texttt{MoE\_1pass} & \texttt{Emp
 
 \begin{figure}[ht]
   \centering
-  \includegraphics[width=0.55\linewidth]{mr_advantage_showcase.png}\hfill
-  \includegraphics[width=0.44\linewidth]{ablation_forgetting.png}
-  \caption{\textbf{Left:} Non-MR switching streams ($V_0=0.5, T=1000$) where constant-weight $\mathrm{StdMix}$ hits an irreducible error floor. \textbf{Right:} Fair forgetting ablation ($20$ MC) comparing $\mathrm{NoForgetting}$, Paper C §4.3 ($\lambda \approx 0.53$), and stabilized exponential decay on both $\mathrm{MR}$ and $\mathrm{StdMix}$.}
-  \label{fig:disc_show}
+  \includegraphics[width=0.96\linewidth]{exp1_small_data_bars.png}
+  \caption{\textbf{Exp 1: Small-data online performance across all five discrete non-MR streams (30 MC runs, $V_0=1$, $\lambda=1$).} Each panel compares strictly 1-pass mean NLL per step (\emph{lower is better}) over the early prefix $t \le 100$ (blue) and medium prefix $t \le 300$ (orange) for pairwise \texttt{MR}, constant-weight \texttt{StdMix}, \texttt{MoE\_1pass}, full-table \texttt{EmpiricalMarkov}, \texttt{AR\_MLP\_1pass}, and \texttt{Online\_PC}. Conjugate Bayesian sparse updating (\texttt{MR} and \texttt{StdMix}) consistently dominates gradient-based neural baselines and full Markov tables in the low-sample regime across every stream.}
+  \label{fig:exp1_small}
+\end{figure}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.98\linewidth]{mr_advantage_showcase.png}
+  \caption{\textbf{Dynamic-weight advantage showcase on discrete non-MR switching streams (20 MC runs, $|O|=5$, $V_0=0.5$, $\lambda=1$, $T=1000$).} Curves show cumulative KL divergence to the true oracle $\sum_{t}\KL(E_t\|\hat P_t)$ (\emph{lower is better}) for pairwise \texttt{MR} (thick blue), constant-weight \texttt{StdMix} (dashed orange), \texttt{MoE\_1pass} (green), full-table \texttt{EmpiricalMarkov} (red), and \texttt{AR\_MLP\_1pass} (purple). \textbf{Left:} \texttt{rare\_fault\_O5\_lag2} (MR beats \texttt{StdMix} by $-18.4$ nats, 100\% win). \textbf{Center:} \texttt{state\_lag\_switch\_O5\_lag2} (MR beats \texttt{StdMix} by $-16.5$ nats, 95\% win). \textbf{Right:} \texttt{rare\_fault\_O5\_lag4} (MR beats \texttt{StdMix} by $-41.1$ nats and beats the 3{,}125-state \texttt{EmpiricalMarkov} by $-83.2$ nats, while \texttt{MoE\_1pass} leads on this deterministic trigger).}
+  \label{fig:mr_showcase}
+\end{figure}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.92\linewidth]{ablation_forgetting.png}
+  \caption{\textbf{Fair forgetting ablation on discrete non-stationary and stationary streams (20 MC runs, pairwise structure, $V_0=1$).} Bars show cumulative NLL (\emph{lower is better}) comparing no forgetting ($\lambda=1$), Paper~C §4.3 component-wise forgetting ($\lambda\approx 0.53$), and matched stabilized exponential decay ($\gamma\in\{0.99, 0.98\}$) applied identically to \emph{both} \texttt{MR} and \texttt{StdMix}, alongside \texttt{MoE\_1pass}. \textbf{Left (\texttt{abrupt\_switch\_O5}, $T=1200$):} Exponential decay recovers strongly for both models, but row-wise decay on \texttt{StdMix\_exp\_0.98} ($1406.7$) outperforms global joint-table decay on \texttt{MR\_exp\_0.99} ($1462.7$). \textbf{Right (stationary \texttt{context\_hmm\_O8}, $T=1000$):} Both Paper~C's rule and exponential decay degrade stationary accuracy, explaining Paper~D Table~II's empirical observation.}
+  \label{fig:forgetting}
 \end{figure}
 
 \paragraph{Exp 3: Discrete real-world streams and structure/prior sensitivity.}
-Table~\ref{tab:exp3} and Fig.~\ref{fig:ablat_sp} summarize purely discrete \emph{Alice's Adventures} ($|O|=8$, lag-3, $T=7997$) and quantile-binned Beijing PM2.5 ($|O|=6$, lag-2, $T=7998$). On \texttt{alice\_chars}, default pairwise MR ($1.5421$, 195 params) loses to \texttt{MoE\_1pass} ($1.4893$) and full 4{,}096-state \texttt{EmpMarkov} ($1.4376$); upgrading the structure to bigrams (\texttt{[[0,1,2],[0,1,3]]}, 1{,}026 params) drops MR sharply to $1.4492$ (beating \texttt{MoE\_1pass} $1.5069$ while trailing \texttt{StdMix} $1.4359$). On binned \texttt{beijing\_pm25}, \texttt{StdMix} leads at $@200$ across every tested prior $V_0 \in [0.1, 2.0]$, while MR with $V_0 = 0.5$ reaches $0.7408$ at $@T$ (ahead of \texttt{StdMix} $0.7443$ and \texttt{EmpMarkov} $0.7449$).
+Table~\ref{tab:exp3} and Figs.~\ref{fig:exp3_curves}--\ref{fig:ablat_sp} summarize purely discrete \emph{Alice's Adventures} ($|O|=8$, lag-3, $T=7997$) and quantile-binned Beijing PM2.5 ($|O|=6$, lag-2, $T=7998$). On \texttt{alice\_chars}, default pairwise MR ($1.5421$, 195 params) loses to \texttt{MoE\_1pass} ($1.4893$) and full 4{,}096-state \texttt{EmpMarkov} ($1.4376$); upgrading the structure to bigrams (\texttt{[[0,1,2],[0,1,3]]}, 1{,}026 params) drops MR sharply to $1.4492$ (beating \texttt{MoE\_1pass} $1.5069$ while trailing \texttt{StdMix} $1.4359$). On binned \texttt{beijing\_pm25}, \texttt{StdMix} leads at $@200$ across every tested prior $V_0 \in [0.1, 2.0]$, while MR with $V_0 = 0.5$ reaches $0.7408$ at $@T$ (ahead of \texttt{StdMix} $0.7443$ and \texttt{EmpMarkov} $0.7449$).
 
 \begin{table}[ht]
 \centering\scriptsize
 \setlength{\tabcolsep}{4pt}
-\caption{Exp 3: Discrete real-world online benchmarks (mean NLL at $@200$, $@500$, and $@T$, default $V_0=1$ except noted).}
+\caption{Exp 3: Discrete real-world online benchmarks (mean NLL per step at $t=200$ and final $t=T$; \emph{lower is better}; default pairwise structure and $V_0=1$ except as noted).}
 \label{tab:exp3}
 \begin{tabular}{@{}lcccccc@{}}
 \toprule
@@ -740,8 +777,15 @@ Dataset / Checkpoint & \texttt{MR} (pair) & \texttt{StdMix} (pair) & \texttt{MoE
 
 \begin{figure}[ht]
   \centering
+  \includegraphics[width=0.96\linewidth]{exp3_real_benchmarks.png}
+  \caption{\textbf{Exp 3: Running mean prequential NLL on discrete real-world streams (strictly 1-pass, $V_0=1$, $\lambda=1$; \emph{lower is better}).} \textbf{Left (\emph{Alice's Adventures}, $|O|=8$, lag-3, $T=7997$):} Default pairwise \texttt{MR} (thick blue) and \texttt{StdMix} (dashed orange) overlap closely ($1.542$ vs.~$1.543$) and outperform \texttt{AR\_MLP\_1pass} and \texttt{Online\_PC}, while \texttt{EmpiricalMarkov} catches up after $t\approx 1500$ once its 4{,}096-cell table fills. \textbf{Right (Beijing PM2.5 binned, $|O|=6$, lag-2, $T=7998$):} \texttt{MR}, \texttt{StdMix}, and \texttt{EmpiricalMarkov} converge together around $0.75$ nats/step, clearly ahead of \texttt{MoE\_1pass}, \texttt{AR\_MLP\_1pass}, and \texttt{Online\_PC} throughout the entire stream.}
+  \label{fig:exp3_curves}
+\end{figure}
+
+\begin{figure}[ht]
+  \centering
   \includegraphics[width=0.98\linewidth]{ablation_structure_prior.png}
-  \caption{Discrete structure ablation on \texttt{alice\_chars} (left) and Dirichlet prior sensitivity $V_0 \in [0.1, 2.0]$ on \texttt{beijing\_pm25} (right).}
+  \caption{\textbf{Discrete structure and Dirichlet prior sensitivity ablations (\emph{lower mean NLL/step is better}).} \textbf{Left (\texttt{alice\_chars}, $@T=7997$):} Comparing pairwise (\texttt{pair\_01\_02\_03}, 195 params), two trigram/bigram splits (\texttt{tri\_012\_03}, 578 params; \texttt{tri\_012\_013}, 1{,}026 params), and a single full 4-gram table (\texttt{full\_0123}, 4{,}096 params) for \texttt{MR} (blue) vs.~\texttt{StdMix} (orange)—higher-order lag grouping drives the largest NLL drop ($1.542 \to 1.449$). \textbf{Center (\texttt{alice\_chars}, $@200$):} Early small-data sensitivity across $V_0 \in \{0.1, 0.25, 0.5, 1.0, 2.0\}$; sparse pairwise beats trigram early, with optimum at $V_0 \approx 0.25$. \textbf{Right (\texttt{beijing\_pm25}, $@200$):} Small-data sensitivity across $V_0$; \texttt{StdMix} edges out \texttt{MR} at $@200$ for every $V_0$, while both clearly beat \texttt{EmpiricalMarkov}.}
   \label{fig:ablat_sp}
 \end{figure}
 
@@ -752,11 +796,11 @@ Table~\ref{tab:expc1} isolates Proposition~1 on a non-nested heterogeneous-dimen
 
 \begin{table}[ht]
 \centering\footnotesize
-\caption{Exp C1: Heterogeneous-dimension complement stress test ($[[0,1],[0,2,3]]$, 15 MC, $T=600$).}
+\caption{Exp C1: Heterogeneous-dimension complement stress test ($[[0,1],[0,2,3]]$, 15 MC runs, $T=600$). Lower NLL and RMSE are better; ideal dynamic weight $w_0$ is high when true regime $c_0$ is active ($w_0\mid c_0$) and low when $c_1$ is active ($w_0\mid c_1$).}
 \label{tab:expc1}
 \begin{tabular}{@{}lccccc@{}}
 \toprule
-Complement mode & NLL & RMSE & $w_0 \mid c_0$ (high) & $w_0 \mid c_1$ (low) & Damped/nc \\
+Complement mode & NLL & RMSE & $w_0 \mid c_0$ (high) & $w_0 \mid c_1$ (low) & Damped / \texttt{nc} \\
 \midrule
 \texttt{emp\_marg\_gauss} & $0.718$ & $\mathbf{0.623}$ & $0.835$ & $0.307$ & $0.0\%/0$ \\
 \texttt{emp\_marg\_t} & $0.757$ & $0.647$ & $0.844$ & $0.344$ & $0.0\%/0$ \\
@@ -772,7 +816,7 @@ Table~\ref{tab:expc2} summarizes the continuous synthetic benchmarks (15 MC runs
 
 \begin{table}[ht]
 \centering\footnotesize
-\caption{Exp C2 (15 MC, $T=600$) and Exp C3 (continuous Beijing PM2.5, $T\approx 5000$, zero binning). Mean NLL (RMSE).}
+\caption{Exp C2 (15 MC runs, $T=600$, pairwise components) and Exp C3 (continuous Beijing PM2.5, $T\approx 5000$, zero binning). Mean NLL in original target units (RMSE in parentheses; \emph{lower is better for both}).}
 \label{tab:expc2}
 \begin{tabular}{@{}lccccc@{}}
 \toprule
@@ -791,19 +835,19 @@ Benchmark & \texttt{GMR\_gauss} & \texttt{GMR\_t} & \texttt{GStdMix} & \texttt{L
 \begin{figure}[ht]
   \centering
   \includegraphics[width=0.98\linewidth]{continuous_mr_results.png}
-  \caption{Continuous Gaussian/NIG MR evaluation (Exp C1--C3). All runs had \texttt{nonconverged=0} and Taylor damping $\le 0.1\%$.}
+  \caption{\textbf{Continuous Gaussian/NIG MR evaluation across Exp C1--C3 (all runs: \texttt{nc=0}, Taylor damping $\le 0.1\%$).} \textbf{Top-left (Exp C1, 15 MC):} Mean dynamic weight $w_0$ when true regime $c_0$ is active (blue, \emph{higher is better}) vs.~when $c_1$ is active (orange, \emph{lower is better}); flat Gaussian complements collapse $w_0|c_0$ as $\sigma_0$ grows, while Proposition~1's 1D marginal maintains sharp separation even under affine rescaling/shifting (\texttt{emp\_aff\_z}). \textbf{Top-center to bottom-center (Exp C2, 15 MC, $T=600$):} Cumulative NLL (\emph{lower is better}) comparing pairwise \texttt{GMR\_gauss}, \texttt{GMR\_t}, constant-weight \texttt{GStdMix}, \texttt{LinearAR}, and discriminative \texttt{OnlineMoE} on \texttt{paper\_c\_51}, \texttt{cont\_tar\_lag2}, \texttt{cont\_rare\_lag2}, and \texttt{cont\_rare\_lag4}. \textbf{Bottom-right (Exp C3, $T=5000$):} Running mean NLL in $\ln(1+\text{PM2.5})$ units (\emph{lower is better}) on continuous lag-2 Beijing PM2.5.}
   \label{fig:cont}
 \end{figure}
 
 \FloatBarrier
 \subsection{Extended Real-World Benchmarks and Statistical Testing (Phases 3--4)}
 
-To avoid anti-conservative i.i.d.~testing on correlated time series, single-stream comparisons apply the \textbf{Diebold--Mariano (DM) test with Newey--West HAC (Bartlett) variance} ($L = \lfloor T^{1/3} \rfloor$) alongside \textbf{circular moving-block bootstrap 95\% CIs}. Multi-order tabular benchmarks use 15 random stream permutations evaluated via \textbf{paired Wilcoxon signed-rank tests}. Within each task, p-values across baselines are adjusted via the \textbf{Holm--Bonferroni} step-down procedure ($p_{\mathrm{Holm}}$).
+Table~\ref{tab:real} and Figs.~\ref{fig:mixed_real}--\ref{fig:ext} present all 11 real-world online benchmarks spanning mixed classification (M2, R4a, R5, R6, M4) and continuous/mixed regression (R1, R2, R3, R4b, M1, M3), scored with the prequential metrics and DM-HAC / Wilcoxon / Holm--Bonferroni tests defined above.
 
 \begin{table}[ht]
 \centering\scriptsize
 \setlength{\tabcolsep}{4pt}
-\caption{All 11 real-world online benchmarks (strictly causal single-pass, \texttt{nonconverged=0}, damping $\le 0.1\%$). Lower NLL is better.}
+\caption{All 11 real-world online benchmarks (strictly causal single-pass, \texttt{nc=0}, damping $\le 0.1\%$). Mean prequential NLL in original target units (\emph{lower is better}); baselines compare \texttt{MR} against constant-weight \texttt{StdMix} or \texttt{NaiveBayes} (\texttt{NB}), online \texttt{Linear} or \texttt{Logistic} (\texttt{Lin}/\texttt{Log}), and online \texttt{MoE} or \texttt{MLP}.}
 \label{tab:real}
 \begin{tabular}{@{}lccccp{4.3cm}@{}}
 \toprule
@@ -829,20 +873,27 @@ Task (type, size) & MR & \texttt{StdMix}/\texttt{NB} & \texttt{Lin}/\texttt{Log}
 
 \begin{figure}[ht]
   \centering
+  \includegraphics[width=0.96\linewidth]{mixed_real_benchmarks.png}
+  \caption{\textbf{Mixed discrete--continuous real-world benchmarks M1--M4 (strictly 1-pass causal; \emph{lower NLL is better in all four panels}).} \textbf{Top-left (M1, Beijing PM2.5 mixed regression, $T=5000$):} Running mean NLL in $\ln(1+\text{PM2.5})$ units; splitting on 4-category wind direction \texttt{cbwd} hurts sparse \texttt{MixedMR} ($+0.043$) relative to unsplit \texttt{PureCont\_GMR} ($-0.057$) and \texttt{Mixed\_GStdMix} ($-0.065$). \textbf{Top-right (M2, Beijing PM2.5 EPA hazard alert, $\text{PM2.5}\ge 150$, $T=5000$):} \texttt{MixedMR} (thick blue) dominates throughout ($0.221$ NLL, $0.063$ Brier, $92.1\%$ Acc) vs.~\texttt{NaiveBayes}, \texttt{OnlineLogistic}, and \texttt{OnlineMLP}. \textbf{Bottom-left (M3, UCI Auto MPG, $N=392$, 10 stream orders):} Mean NLL (mpg units) at early prefix $@40$--$150$ (blue) and full stream $@40$--$N$ (orange); \texttt{MixedMR} beats \texttt{Mixed\_GStdMix} but trails global additive \texttt{LinearReg}/\texttt{OnlineMoE}. \textbf{Bottom-right (M4, UCI Breast Cancer, $N=569$, 10 orders):} Sparse 2D \texttt{MixedMR} beats \texttt{NaiveBayes} and ties \texttt{OnlineMLP} ($0.247$), while global \texttt{OnlineLogistic} leads ($0.189$).}
+  \label{fig:mixed_real}
+\end{figure}
+
+\begin{figure}[ht]
+  \centering
   \includegraphics[width=0.98\linewidth]{extended_real_benchmarks.png}
-  \caption{Extended real-world benchmarks (R1--R6). Note the sharp 2020 shock in R1 (WTI oil) hurting un-forgotten GMR relative to GStdMix/MoE, and the consistent calibration lead of \texttt{MixedMR} across R4a, R5, and R6.}
+  \caption{\textbf{Extended real-world benchmarks R1--R6 (strictly 1-pass causal; \emph{lower NLL is better in all six panels}).} \textbf{Top row (continuous streams, running mean NLL in original target units):} R1 WTI oil daily log-returns ($T=5000$; note the sharp 2020 COVID shock at $t\approx 3300$ penalizing un-forgotten \texttt{GMR} vs.~\texttt{GStdMix}/\texttt{OnlineMoE}), R2 ETTh1 transformer oil temperature ($T=5000$, $^\circ$C; \texttt{GStdMix} leads while \texttt{GMR} beats \texttt{LinearAR} and \texttt{OnlineMoE}), and R3 Monthly Sunspots ($T=2817$, $\ln(1{+}x)$; pairwise \texttt{GMR} ranks \#1 overall). \textbf{Bottom row (mixed/continuous classification, binary NLL in nats):} R4a Seattle rain ($T=1460$, running mean), R5 Titanic survival ($N=712$, mean over 15 random orders), and R6 Pima diabetes ($N=768$, mean over 15 orders)—\texttt{MixedMR} ranks \#1 with statistically significant DM-HAC / Wilcoxon wins across all three tasks ($p_{\mathrm{Holm}} \le 0.018$).}
   \label{fig:ext}
 \end{figure}
 
 \clearpage
 \subsection{Comprehensive 3-Regime Comparison Against Reviewer-Requested Model Families}
 
-To ensure strict fairness across both online streaming and offline/buffered modeling paradigms—and to match component capacity apples-to-apples—we evaluate \texttt{GMR\_t} across \textbf{three distinct regimes} against every model family requested in the opponent reviews: (i)~\textbf{Discriminative MoE} (Jacobs et al.~1991, single-pass softmax-gated Adam), (ii)~\textbf{Generative MoE / CWM / GMAR} (Xu, Jordan \& Hinton~1994; Gershenfeld et al.~1999; Kalliovirta et al.~2015) in \emph{three} variants—strictly causal 1-pass Online EM (Cappé \& Moulines~2009), causal rolling-window multi-pass EM (\texttt{WinEM}, $W=500$, refit every 500 steps), and 5-restart offline Batch EM, (iii)~a 2-layer \textbf{Continuous Probabilistic Circuit / Gaussian SPN} (Choi et al.~2020, Online EM with exact marginalization over $O_t$), and (iv)~a \textbf{Conditional Normalizing Flow} (Mixture-of-Logistics pushforward with exact analytic log-Jacobian, Papamakarios et al.~2021 / Uria et al.~2016) in both 1-pass online and 40-epoch offline Adam modes. Critically, we include \emph{matched full-joint} controls for both \texttt{GMR\_t\_full} and constant-weight \texttt{GStdMix\_full} ($[[0,1,2]]{\times}2$ on lag-2 synthetic; $[[0,1,2,3]]{\times}3$ on lag-3 real streams) alongside sparse pairwise (\texttt{pair}) and intermediate (\texttt{bigram}) structures. Table~\ref{tab:model_matrix} contrasts their structural properties.
+To ensure strict fairness across both online streaming and offline/buffered modeling paradigms—and to match component capacity apples-to-apples—we evaluate \texttt{GMR\_t} across \textbf{three distinct regimes} against every model family requested in the opponent reviews: (i)~\textbf{Discriminative MoE} (Jacobs et al.~1991, single-pass softmax-gated Adam), (ii)~\textbf{Generative MoE / CWM / Gaussian Mixture Autoregressive (GMAR)} (Xu, Jordan \& Hinton~1994; Gershenfeld et al.~1999; Kalliovirta et al.~2015) in \emph{three} variants—strictly causal 1-pass Online EM (Cappé \& Moulines~2009), causal rolling-window multi-pass EM (\texttt{WinEM}, $W=500$, refit every 500 steps), and 5-restart offline Batch EM, (iii)~a 2-layer \textbf{Continuous Probabilistic Circuit / Gaussian Sum--Product Network (PC/SPN)} (Choi et al.~2020, Online EM with exact marginalization over $O_t$), and (iv)~a \textbf{Conditional Normalizing Flow} (Mixture-of-Logistics pushforward with exact analytic log-Jacobian, Papamakarios et al.~2021 / Uria et al.~2016) in both 1-pass online and 40-epoch offline Adam modes. Critically, we include \emph{matched full-joint} controls for both \texttt{GMR\_t\_full} and constant-weight \texttt{GStdMix\_full} ($[[0,1,2]]{\times}2$ on lag-2 synthetic; $[[0,1,2,3]]{\times}3$ on lag-3 real streams) alongside sparse pairwise (\texttt{pair}: $[[0,1],[0,2],[0,3]]$, 48 params) and intermediate bigram (\texttt{bigram}: $[[0,1,2],[0,1,3]]$, 58 params vs.~129 params for \texttt{full}) structures. Table~\ref{tab:model_matrix} contrasts their structural properties.
 
 \begin{table}[ht]
 \centering\scriptsize
 \setlength{\tabcolsep}{3.5pt}
-\caption{Model-property comparison across reviewer-requested probabilistic model families.}
+\caption{Model-property comparison across reviewer-requested probabilistic model families (EF = exponential family; SGD = Stochastic Gradient Descent; CPU latency measured per single-pass step on lag-3 real streams).}
 \label{tab:model_matrix}
 \begin{tabular}{@{}*{7}{>{\raggedright\arraybackslash}p{2.22cm}}@{}}
 \toprule
@@ -862,32 +913,32 @@ CPU latency (1-pass) & $2.1$--$4.2$\,ms & $0.76$--$0.87$\,ms & $0.14$--$0.16$\,m
 
 \begin{table}[ht]
 \centering\scriptsize
-\setlength{\tabcolsep}{2.7pt}
-\caption{Regimes A \& C: Strict $O(1)$-memory 1-pass streaming (matched apples-to-apples capacity) plus causal rolling-window multi-pass EM (\texttt{WinEM}, $W=500$). Lower NLL is better; original target units on real streams. All \texttt{GMR\_t} runs achieved \texttt{nonconverged=0} and damping $\le 0.38\%$.}
+\setlength{\tabcolsep}{2.2pt}
+\caption{Regimes A \& C: Strict $O(1)$-memory 1-pass streaming across sparse (\texttt{pair}, 48 params on lag-3), intermediate (\texttt{bigram}, 58 params), and matched full-joint (\texttt{full}, 129 params) MR/StdMix capacities, plus causal rolling-window multi-pass EM (\texttt{WinEM}, $W=500$). Mean prequential NLL in original target units (\emph{lower is better}); all \texttt{GMR\_t} runs achieved \texttt{nc=0} and damping $\le 0.38\%$.}
 \label{tab:rev_baselines}
-\begin{tabular}{@{}lccccccccc|c@{}}
+\begin{tabular}{@{}lcccccccccc|c@{}}
 \toprule
-Dataset (metric) & \texttt{GMR\_t} & \texttt{GMR\_t} & \texttt{StdMix} & \texttt{StdMix} & \texttt{GenMoE} & \texttt{DiscMoE} & \texttt{PC/SPN} & \texttt{Flow} & \texttt{LinAR} & \texttt{GenMoE} \\
- & (pair) & (full) & (pair) & (full) & (O-EM) & (1-pass) & (O-EM) & (1-pass) & (1-pass) & (WinEM) \\
+Dataset (checkpoint) & \texttt{GMR\_t} & \texttt{GMR\_t} & \texttt{GMR\_t} & \texttt{StdMix} & \texttt{StdMix} & \texttt{GenMoE} & \texttt{DiscMoE} & \texttt{PC/SPN} & \texttt{Flow} & \texttt{LinAR} & \texttt{GenMoE} \\
+ & (pair) & (bigr.) & (full) & (pair) & (full) & (O-EM) & (1-pass) & (O-EM) & (1-pass) & (1-pass) & (WinEM) \\
 \midrule
-\texttt{cont\_rare\_lag2} (@200, 10 MC) & $1.062$ & $\mathbf{0.977}$ & $1.109$ & $1.115$ & $1.133$ & $1.176$ & $1.080$ & $1.704$ & $1.277$ & --- \\
-\texttt{cont\_rare\_lag2} (@600, 10 MC) & $0.934$ & $\mathbf{0.881}$ & $1.006$ & $1.014$ & $1.040$ & $0.990$ & $0.984$ & $1.540$ & $1.239$ & --- \\
-\texttt{cont\_tar\_lag2} (@600, 10 MC) & $1.121$ & $\mathbf{0.958}$ & $1.128$ & $1.064$ & $1.032$ & $1.043$ & $1.038$ & $1.353$ & $1.151$ & --- \\
+\texttt{cont\_rare\_lag2} (@200, 10 MC) & $1.062$ & --- & $\mathbf{0.977}$ & $1.109$ & $1.115$ & $1.133$ & $1.176$ & $1.080$ & $1.704$ & $1.277$ & --- \\
+\texttt{cont\_rare\_lag2} (@600, 10 MC) & $0.934$ & --- & $\mathbf{0.881}$ & $1.006$ & $1.014$ & $1.040$ & $0.990$ & $0.984$ & $1.540$ & $1.239$ & --- \\
+\texttt{cont\_tar\_lag2} (@600, 10 MC) & $1.121$ & --- & $\mathbf{0.958}$ & $1.128$ & $1.064$ & $1.032$ & $1.043$ & $1.038$ & $1.353$ & $1.151$ & --- \\
 \midrule
-\textbf{UCI Power} [18] (@T, $T=5000$) & $-0.045$ & $\mathbf{-0.581}$ & $-0.231$ & $-0.427$ & $+0.481$ & $+0.126$ & $+1.131$ & $+1.020$ & $+0.673$ & $-0.330$ \\
-\textbf{UCI Power} [18] (tail40) & $-0.043$ & $\mathbf{-0.857}$ & $-0.552$ & $-0.723$ & $+0.349$ & $-0.141$ & $+1.057$ & $+0.777$ & $+0.488$ & $-0.794$ \\
-\textbf{PM2.5} cont.~lag3 (@T, $T=4997$) & $-0.066$ & $-0.101^*$ & $-0.063$ & $-0.090$ & $\mathbf{-0.130}$ & $+0.012$ & $+0.408$ & $+1.249$ & $+0.068$ & $+0.781$ \\
-\textbf{Sunspots} lag3 (@T, $T=2817$) & $0.654$ & $\mathbf{0.502}$ & $0.658$ & $0.557$ & $0.517$ & $0.738$ & $0.643$ & $1.689$ & $0.740$ & $1.767$ \\
-\textbf{WTI oil} lag3 (@T, $T=5000$) & $-2.224$ & $-2.207$ & $-2.309$ & $-2.296$ & $-2.315$ & $-2.318$ & $\mathbf{-2.354}$ & $-2.295$ & $-2.058$ & $-1.672$ \\
+\textbf{UCI Power} [18] (@T, $T=5000$) & $-0.045$ & $-0.298$ & $\mathbf{-0.581}$ & $-0.231$ & $-0.427$ & $+0.481$ & $+0.126$ & $+1.131$ & $+1.020$ & $+0.673$ & $-0.330$ \\
+\textbf{UCI Power} [18] (tail40) & $-0.043$ & $-0.633$ & $\mathbf{-0.857}$ & $-0.552$ & $-0.723$ & $+0.349$ & $-0.141$ & $+1.057$ & $+0.777$ & $+0.488$ & $-0.794$ \\
+\textbf{PM2.5} cont.~lag3 (@T, $T=4997$) & $-0.066$ & $-0.114^*$ & $-0.101$ & $-0.063$ & $-0.090$ & $\mathbf{-0.130}$ & $+0.012$ & $+0.408$ & $+1.249$ & $+0.068$ & $+0.781$ \\
+\textbf{Sunspots} lag3 (@T, $T=2817$) & $0.654$ & $0.610$ & $\mathbf{0.502}$ & $0.658$ & $0.557$ & $0.517$ & $0.738$ & $0.643$ & $1.689$ & $0.740$ & $1.767$ \\
+\textbf{WTI oil} lag3 (@T, $T=5000$) & $-2.224$ & $-2.157$ & $-2.207$ & $-2.309$ & $-2.296$ & $-2.315$ & $-2.318$ & $\mathbf{-2.354}$ & $-2.295$ & $-2.058$ & $-1.672$ \\
 \bottomrule
 \end{tabular}
-\par\smallskip\footnotesize $^*$Intermediate bigram \texttt{GMR\_t} ($[[0,1,2],[0,1,3]]$) achieves $-0.114$ (@T) and $+0.030$ (@200, beating \texttt{GenMoE\_OnlineEM}'s $+0.111$) on PM2.5.
+\par\smallskip\footnotesize $^*$At the small-data checkpoint $@200$ on PM2.5, \texttt{GMR\_t (bigram)} reaches $+0.030$, outperforming both \texttt{GMR\_t (full)} ($+0.050$) and \texttt{GenMoE (O-EM)} ($+0.111$). On lag-2 synthetic streams, \texttt{pair} uses 32 params vs.~54 for \texttt{full}.
 \end{table}
 
 \begin{table}[ht]
 \centering\scriptsize
 \setlength{\tabcolsep}{4pt}
-\caption{Regime B: Pure \emph{frozen} offline fairness on the exact same chronological 40\% test tail (\texttt{tail40}) for both small data ($N_{\mathrm{train}}=200$) and abundant data ($N_{\mathrm{train}}=60\%$). \texttt{GMR\_t\_full} and \texttt{GStdMix\_full} take exactly \textbf{1 single pass} over the training prefix and are then \textbf{frozen} (no test-tail adaptation); \texttt{GenMoE\_BatchEM} uses 5 EM restarts; \texttt{CondFlow\_Offline} uses 40 epochs Adam.}
+\caption{Regime B: Pure \emph{frozen} offline fairness on the exact same chronological 40\% test tail (\texttt{tail40}) for both small data ($N_{\mathrm{train}}=200$) and abundant data ($N_{\mathrm{train}}=60\%$). Mean NLL in original target units (\emph{lower is better}). \texttt{GMR\_t\_full} and \texttt{GStdMix\_full} take exactly \textbf{1 single pass} over the training prefix and are then \textbf{frozen} (no test-tail adaptation); \texttt{GenMoE\_BatchEM} uses 5 EM restarts; \texttt{CondFlow\_Offline} uses 40 epochs Adam.}
 \label{tab:offline_fair}
 \begin{tabular}{@{}lcccc|cccc@{}}
 \toprule
@@ -906,16 +957,20 @@ Dataset & \texttt{GMR\_t} & \texttt{StdMix} & \texttt{GenMoE} & \texttt{Flow} & 
 \begin{figure}[ht]
   \centering
   \includegraphics[width=0.98\linewidth]{reviewer_baselines_comparison.png}
-  \caption{Comprehensive 3-regime comparison across strict 1-pass streaming, causal rolling-window EM, and pure frozen offline splits at both $N_{\mathrm{train}}=200$ and $N_{\mathrm{train}}=60\%$.}
+  \caption{\textbf{Comprehensive 3-regime comparison across strict 1-pass streaming, causal rolling-window EM, and pure frozen offline splits (\emph{lower NLL is better in every panel}).} \textbf{Top-left (Regime A, synthetic, 10 MC, $T=600$):} Sparse pairwise vs.~matched full-joint \texttt{GMR\_t} against \texttt{StdMix (full)}, \texttt{GenMoE (O-EM)}, \texttt{DiscMoE (1p)}, \texttt{PC (O-EM)}, and \texttt{Flow (1p)} on \texttt{cont\_rare\_lag2} and \texttt{cont\_tar\_lag2}—matched \texttt{GMR\_t (full)} ranks \#1 on both. \textbf{Top-center (Regime B, small-data frozen offline, $N_{\mathrm{train}}=200 \to \mathrm{tail40}$):} Single-pass frozen \texttt{GMR\_t (full)} beats 5-restart \texttt{GenMoE (Batch EM)} and 40-epoch \texttt{CondFlow} on UCI Power and Sunspots (arrows indicate clipped high-NLL bars). \textbf{Top-right (Regime B, abundant-data frozen offline, $N_{\mathrm{train}}=60\% \to \mathrm{tail40}$):} Multi-pass \texttt{GenMoE (Batch EM)} legitimately leads with abundant stationary data, while frozen 1-pass \texttt{GMR\_t} still beats or ties 40-epoch \texttt{CondFlow}. \textbf{Bottom row (all 3 regimes on the 40\% test tail of UCI Power, PM2.5, and Sunspots):} Direct comparison of streaming \texttt{GMR} (pair vs.~full), \texttt{StdMix}, \texttt{GenMoE (O-EM)}, \texttt{GenMoE (WinEM)}, \texttt{DiscMoE}, \texttt{Flow (1p)}, and offline 60\% \texttt{GenMoE Batch} / \texttt{Flow 40ep} (horizontal dashed line marks streaming \texttt{GMR\_t (full)}).}
   \label{fig:rev_baselines}
 \end{figure}
 
 Tables~\ref{tab:rev_baselines}--\ref{tab:offline_fair} and Fig.~\ref{fig:rev_baselines} establish an airtight, non-oversold picture across both modeling paradigms:
 \begin{itemize}
-  \item \textbf{Apples-to-apples streaming dominance (Regime A):} Removing the artificial 1-lag handicap reveals that matched \texttt{GMR\_t\_full} ranks \textbf{\#1 overall} among all 1-pass online models on \texttt{cont\_rare\_lag2} ($0.881$), \texttt{cont\_tar\_lag2} ($0.958$, 100\% win over every baseline, $p_{\mathrm{Holm}} = 1.56\times 10^{-2}$), \textbf{UCI Power [18]} ($-0.581$, beating matched \texttt{GStdMix\_full} $-0.427$ at $p_{\mathrm{Holm}} = 4.7\times 10^{-26}$ and \texttt{GenMoE\_OnlineEM} $+0.481$ at $1.7\times 10^{-10}$), and \textbf{Sunspots} ($0.502$, beating \texttt{GStdMix\_full} $0.557$ at $1.4\times 10^{-10}$ and crushing \texttt{GenMoE\_OnlineEM} at @200: $0.539$ vs.~$0.822$). Single-pass neural flows (\texttt{CondFlow\_1pass}) struggle severely across every non-WTI stream.
-  \item \textbf{Rolling-window multi-pass EM (Regime C):} Allowing EM to buffer $W=500$ points and refit with multiple passes (\texttt{WinEM}) still loses significantly to $O(1)$-memory 1-pass \texttt{GMR\_t\_full} on UCI Power ($-0.330$, $p_{\mathrm{Holm}}=5.4\times 10^{-7}$), PM2.5 ($+0.781$, $7.6\times 10^{-3}$), Sunspots ($1.767$, $8.6\times 10^{-3}$), and WTI ($-1.672$) due to sharp out-of-window point-estimate variance spikes.
-  \item \textbf{Small-data vs.~abundant-data offline fairness (Regime B):} At $N_{\mathrm{train}} = 200$, Bayesian uncertainty protects 1-pass frozen \texttt{GMR\_t\_full} decisively: it beats multi-restart Batch EM and 40-epoch Flow on UCI Power ($2.521$ vs.~$4.948$ and $3.453$, $p_{\mathrm{Holm}} \le 7.5\times 10^{-54}$) and Sunspots ($0.538$ vs.~$0.587$ and $0.656$), while avoiding Batch EM's collapse on WTI ($-2.072$ vs.~$-0.175$). At abundant stationary data ($N_{\mathrm{train}} = 60\%$), multi-restart offline \texttt{GenMoE\_BatchEM} legitimately wins on UCI Power ($-1.045$), PM2.5 ($-0.246$), and Sunspots ($0.417$)—yet even strictly \emph{frozen} 1-pass \texttt{GMR\_t\_full} still beats 40-epoch \texttt{CondFlow\_Offline} on UCI Power ($-0.776$ vs.~$-0.661$, $p_{\mathrm{Holm}}=4.5\times 10^{-7}$) and ties it on PM2.5 ($p_{\mathrm{Holm}}=0.52$) and Sunspots ($p_{\mathrm{Holm}}=0.49$).
-  \item \textbf{Honest trade-offs:} Un-forgotten \texttt{GMR\_t} still loses on the 2020-shock WTI stream, full-3c \texttt{GMR\_t} is slower per step in Python ($4.1$\,ms vs.~$0.25$\,ms for Online EM), and choosing between sparse (\texttt{pair}/\texttt{bigram}) and dense (\texttt{full}) structures matters significantly—reinforcing online structure selection and localized forgetting as the primary open problems.
+  \item \textbf{Pairwise vs.~bigram vs.~full MR capacity:} Comparing \texttt{GMR\_t (pair)} (48 params on lag-3), \texttt{GMR\_t (bigram)} (58 params), and \texttt{GMR\_t (full)} (129 params) directly quantifies the structural bias--variance trade-off. On multi-lag coupled series where all three lags interact simultaneously, upgrading from \texttt{pair} to \texttt{full} yields dramatic gains: \textbf{UCI Power} drops from $-0.045 \to -0.298 \to \mathbf{-0.581}$ ($-0.043 \to -0.633 \to \mathbf{-0.857}$ on \texttt{tail40}), \textbf{Sunspots} drops from $0.654 \to 0.610 \to \mathbf{0.502}$, and \texttt{cont\_tar\_lag2} drops from $1.121 \to \mathbf{0.958}$ (reversing the earlier pairwise loss to \texttt{OnlineMoE} into a 100\% win, $p_{\mathrm{Holm}} = 1.56\times 10^{-2}$). On \textbf{PM2.5}, the intermediate \texttt{bigram} structure ($-0.114$ at $@T$, $+0.030$ at $@200$) achieves the best trade-off among MR structures, whereas on nearly white-noise \textbf{WTI oil} returns, parsimonious \texttt{pair} ($-2.224$) slightly beats \texttt{full} ($-2.207$).
+  \item \textbf{Summary across all four MoE paradigms:}
+    (1)~\emph{Single-pass Discriminative MoE} (\texttt{DiscMoE\_1pass}): fast ($0.15$\,ms/step) and strong on WTI ($-2.318$), but lags \texttt{GMR\_t\_full} heavily on UCI Power ($+0.126$ vs.~$-0.581$), Sunspots ($0.738$ vs.~$0.502$), and PM2.5 ($+0.012$ vs.~$-0.101$).
+    (2)~\emph{Single-pass Generative MoE / CWM Online EM} (\texttt{GenMoE\_OnlineEM}): slightly leads on PM2.5 ($-0.130$ vs.~$-0.114$/$-0.101$) and WTI ($-2.315$), but loses sharply to \texttt{GMR\_t\_full} on UCI Power ($+0.481$ vs.~$-0.581$, $p_{\mathrm{Holm}}=1.7\times 10^{-10}$), both synthetic streams, and early Sunspots ($@200$: $0.822$ vs.~$0.539$).
+    (3)~\emph{Causal rolling-window multi-pass EM} (\texttt{GenMoE\_WindowEM}, $W=500$): buffering and running multi-pass EM still loses significantly to $O(1)$-memory 1-pass \texttt{GMR\_t\_full} on UCI Power ($-0.330$, $p_{\mathrm{Holm}}=5.4\times 10^{-7}$), PM2.5 ($+0.781$, $7.6\times 10^{-3}$), Sunspots ($1.767$, $8.6\times 10^{-3}$), and WTI ($-1.672$) due to sharp out-of-window point-estimate variance spikes.
+    (4)~\emph{Offline 5-restart Batch EM} (\texttt{GenMoE\_BatchEM}, Regime B): at small sample size ($N_{\mathrm{train}}=200$), Bayesian predictive uncertainty allows strictly \emph{frozen} 1-pass \texttt{GMR\_t\_full} to crush multi-restart Batch EM on UCI Power ($2.521$ vs.~$4.948$, $p_{\mathrm{Holm}} \le 7.5\times 10^{-54}$), Sunspots ($0.538$ vs.~$0.587$), and WTI ($-2.072$ vs.~$-0.175$). Conversely, given abundant stationary offline data ($N_{\mathrm{train}}=60\%$), multi-restart Batch EM legitimately wins on UCI Power ($-1.045$), PM2.5 ($-0.246$), and Sunspots ($0.417$)—yet frozen 1-pass \texttt{GMR\_t\_full} still beats 40-epoch \texttt{CondFlow\_Offline} on UCI Power ($-0.776$ vs.~$-0.661$, $p_{\mathrm{Holm}}=4.5\times 10^{-7}$) and ties it on PM2.5 ($p_{\mathrm{Holm}}=0.52$) and Sunspots ($p_{\mathrm{Holm}}=0.49$).
+  \item \textbf{Apples-to-apples streaming comparison vs.~\texttt{StdMix} and Flows:} Matched \texttt{GMR\_t\_full} beats matched \texttt{GStdMix\_full} significantly on UCI Power ($-0.581$ vs.~$-0.427$, $p_{\mathrm{Holm}} = 4.7\times 10^{-26}$), Sunspots ($0.502$ vs.~$0.557$, $p_{\mathrm{Holm}} = 1.4\times 10^{-10}$), and both lag-2 synthetic streams; single-pass neural flows (\texttt{CondFlow\_1pass}) struggle severely across every non-WTI stream.
+  \item \textbf{Honest trade-offs:} Un-forgotten \texttt{GMR\_t} loses on the 2020-shock WTI stream, full-3c \texttt{GMR\_t} is slower per step in Python ($4.1$\,ms vs.~$0.25$\,ms for Online EM), and choosing between sparse (\texttt{pair}/\texttt{bigram}) and dense (\texttt{full}) structures matters significantly—reinforcing online structure selection and localized forgetting as the primary open problems.
 \end{itemize}
 
 \FloatBarrier
@@ -928,7 +983,7 @@ Table~\ref{tab:cv5} reports stratified 5-fold offline CV (scaling fit strictly i
 \begin{table}[ht]
 \centering\scriptsize
 \setlength{\tabcolsep}{4pt}
-\caption{Stratified 5-fold offline CV on i.i.d.~tabular datasets (strictly inside-fold scaling; mean $\pm$ std across folds). \texttt{MixedMR} takes 1 pass over each training fold (3 permutations/fold to measure finite-sample order sensitivity $\sigma_{\mathrm{ord}}$); \texttt{nonconv=0} everywhere.}
+\caption{Stratified 5-fold offline CV on i.i.d.~tabular datasets (strictly inside-fold scaling; mean $\pm$ std NLL across folds; \emph{lower is better}). \texttt{MixedMR} takes exactly 1 pass over each training fold (evaluated across 3 random permutations per fold to measure finite-sample order sensitivity $\sigma_{\mathrm{ord}}$); \texttt{nc=0} everywhere.}
 \label{tab:cv5}
 \begin{tabular}{@{}lcccccc@{}}
 \toprule
@@ -945,7 +1000,7 @@ Dataset ($N$) & \texttt{MixedMR} (1p) & $\sigma_{\mathrm{ord}}$ & \texttt{BatchL
 \paragraph{5-seed verification on real streams.}
 While \texttt{GMR\_t} and \texttt{GStdMix} are 100\% deterministic, re-running all stochastic baselines across 5 random seeds ($\mathrm{seed}\in\{0,\dots,4\}$) confirms every conclusion in Tables~\ref{tab:rev_baselines}--\ref{tab:offline_fair}: on UCI Power, \texttt{GenMoE\_OnlineEM} $= +0.567 \pm 0.072$, \texttt{CondFlow\_1pass} $= +1.149 \pm 0.147$, and \texttt{CondFlow\_Offline60} $= -0.480 \pm 0.254$ (all cleanly beaten by deterministic \texttt{GMR\_t\_full} at $-0.581$ online and $-0.776$ frozen); on Sunspots, \texttt{GenMoE\_OnlineEM} $= 0.525 \pm 0.009$ and \texttt{CondFlow\_Offline60} $= 0.451 \pm 0.010$ (vs.~deterministic \texttt{GMR\_t\_full} $0.502$ online, $0.445$ frozen); on PM2.5, \texttt{GenMoE\_OnlineEM} $= -0.122 \pm 0.005$ and \texttt{CondFlow\_Offline60} $= -0.180 \pm 0.035$; and on WTI oil, \texttt{GaussianPC} $= -2.356 \pm 0.004$ and \texttt{GenMoE\_OnlineEM} $= -2.316 \pm 0.001$.
 
-\clearpage
+\FloatBarrier
 % ============================================================================
 \section{Concise Assessment and Open Technical Problems}
 % ============================================================================

@@ -505,7 +505,8 @@ def make_plots() -> None:
 
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Exp 1 plots
+    # Exp 1 plots (exclude dropped MoE_win32 strawman)
+    DROP_MODELS = {"MoE_win32"}
     e1_path = RESULTS_DIR / "exp1_results.json"
     if e1_path.exists():
         e1 = json.loads(e1_path.read_text(encoding="utf-8"))
@@ -515,35 +516,53 @@ def make_plots() -> None:
             s = e1[key]
             t_grid = np.arange(0, s["t_steps"], 10)
             for m, curve in s["mean_cum_nll_curve"].items():
+                if m in DROP_MODELS:
+                    continue
                 n = min(len(t_grid), len(curve))
                 lw = 2.3 if m == "MR" else 1.3
                 ax.plot(t_grid[:n], curve[:n], label=m, linewidth=lw)
             ax.set_title(key)
             ax.set_xlabel("Step t")
-            ax.set_ylabel("Cumulative NLL")
+            ax.set_ylabel("Cumulative NLL (lower is better)")
             ax.grid(alpha=0.25)
         axes[0, 0].legend(fontsize=7)
         fig.tight_layout()
         fig.savefig(REPORTS_DIR / "exp1_prequential_curves.png", dpi=150)
         plt.close(fig)
 
-        # Small-data bar chart (t=100, 300)
-        fig, axes = plt.subplots(1, len(keys), figsize=(4.2 * len(keys), 3.6), squeeze=False)
-        for ax, key in zip(axes[0], keys):
+        # Small-data bar chart (t=100, 300) in readable 2x3 grid
+        fig, axes = plt.subplots(2, 3, figsize=(11.0, 5.6))
+        flat_axes = axes.ravel()
+        for ax, key in zip(flat_axes, keys):
             s = e1[key]
-            mnames = list(s["models"].keys())
+            mnames = [m for m in s["models"].keys() if m not in DROP_MODELS]
             x = np.arange(len(mnames))
             vals100 = [s["models"][m]["nll_100_mean"] / 100.0 for m in mnames]
             vals300 = [s["models"][m]["nll_300_mean"] / 300.0 for m in mnames]
-            ax.bar(x - 0.18, vals100, width=0.35, label="t<=100")
-            ax.bar(x + 0.18, vals300, width=0.35, label="t<=300")
+            ax.bar(x - 0.18, vals100, width=0.35, label="Early prefix (t <= 100)", color="#1f77b4")
+            ax.bar(x + 0.18, vals300, width=0.35, label="Medium prefix (t <= 300)", color="#ff7f0e")
             ax.set_xticks(x)
-            ax.set_xticklabels(mnames, rotation=35, ha="right", fontsize=7)
-            ax.set_title(f"{key} (Mean NLL/step)")
+            ax.set_xticklabels(mnames, rotation=28, ha="right", fontsize=8)
+            ax.set_ylabel("Mean NLL / step (lower is better)", fontsize=8)
+            ax.set_title(f"{key} (30 MC)", fontsize=9.5, fontweight="bold")
+            ymin = max(0.0, min(vals100 + vals300) - 0.15)
+            ymax = max(vals100 + vals300) + 0.08
+            ax.set_ylim(ymin, ymax)
             ax.grid(axis="y", alpha=0.25)
-        axes[0, 0].legend(fontsize=7)
+        # Put shared legend & note in the 6th panel
+        if len(keys) < len(flat_axes):
+            leg_ax = flat_axes[len(keys)]
+            leg_ax.axis("off")
+            handles, labels = flat_axes[0].get_legend_handles_labels()
+            leg_ax.legend(handles, labels, loc="center", fontsize=10, frameon=True, title="Evaluation Horizon", title_fontsize=10.5)
+            leg_ax.text(
+                0.5, 0.18,
+                "All models: strictly 1-pass causal\nPairwise MR & StdMix (V0=1, lambda=1)\nLower mean NLL/step = better",
+                ha="center", va="center", fontsize=8.5, color="#333333",
+                transform=leg_ax.transAxes,
+            )
         fig.tight_layout()
-        fig.savefig(REPORTS_DIR / "exp1_small_data_bars.png", dpi=150)
+        fig.savefig(REPORTS_DIR / "exp1_small_data_bars.png", dpi=160)
         plt.close(fig)
 
     # Exp 2 plots
@@ -594,30 +613,37 @@ def make_plots() -> None:
         fig.savefig(REPORTS_DIR / "exp2_scaling_O_c.png", dpi=150)
         plt.close(fig)
 
-    # Exp 3 plots
+    # Exp 3 plots (exclude dropped MoE_win32 strawman)
     e3_path = RESULTS_DIR / "exp3_results.json"
     if e3_path.exists():
         e3 = json.loads(e3_path.read_text(encoding="utf-8"))
         if e3:
             keys = list(e3.keys())
-            fig, axes = plt.subplots(1, len(keys), figsize=(4.6 * len(keys), 3.8), squeeze=False)
+            titles = {
+                "alice_chars_O8_lag3": "Alice's Adventures (|O|=8, lag-3, T=7997)",
+                "beijing_pm25_O6_lag2": "Beijing PM2.5 Binned (|O|=6, lag-2, T=7998)",
+            }
+            fig, axes = plt.subplots(1, len(keys), figsize=(5.2 * len(keys), 3.9), squeeze=False)
             for ax, key in zip(axes[0], keys):
                 ds = e3[key]
                 T = ds["T"]
                 step = max(1, T // 200)
                 t_grid = np.arange(1, T + 1)[::step]
                 for m, st in ds["online"].items():
+                    if m in DROP_MODELS:
+                        continue
                     curve = st["mean_nll_curve"]
                     n = min(len(t_grid), len(curve))
-                    lw = 2.3 if m == "MR" else 1.3
-                    ax.plot(t_grid[:n], curve[:n], label=m, linewidth=lw)
-                ax.set_title(key)
-                ax.set_xlabel("Step t")
-                ax.set_ylabel("Running mean NLL")
+                    lw = 2.4 if m == "MR" else 1.4
+                    ls = "--" if m == "StdMix" else "-"
+                    ax.plot(t_grid[:n], curve[:n], label=m, linewidth=lw, linestyle=ls)
+                ax.set_title(titles.get(key, key), fontsize=9.5, fontweight="bold")
+                ax.set_xlabel("Stream step t")
+                ax.set_ylabel("Running mean NLL (lower is better)")
                 ax.grid(alpha=0.25)
-            axes[0, 0].legend(fontsize=7)
+                ax.legend(fontsize=8, loc="upper right", framealpha=0.92)
             fig.tight_layout()
-            fig.savefig(REPORTS_DIR / "exp3_real_benchmarks.png", dpi=150)
+            fig.savefig(REPORTS_DIR / "exp3_real_benchmarks.png", dpi=160)
             plt.close(fig)
     print(f"[Plots] Generated figures in {REPORTS_DIR}")
 
