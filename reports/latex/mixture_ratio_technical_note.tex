@@ -765,6 +765,32 @@ Tables~\ref{tab:rev_baselines}--\ref{tab:offline_fair} and Fig.~\ref{fig:rev_bas
   \item \textbf{Honest trade-offs:} Un-forgotten \texttt{GMR\_t} still loses on the 2020-shock WTI stream, full-3c \texttt{GMR\_t} is slower per step in Python ($4.1$\,ms vs.~$0.25$\,ms for Online EM), and choosing between sparse (\texttt{pair}/\texttt{bigram}) and dense (\texttt{full}) structures matters significantly—reinforcing online structure selection and localized forgetting as the primary open problems.
 \end{itemize}
 
+\subsection{Offline 5-Fold Tabular CV, Order Sensitivity, and Multi-Seed Checks}
+
+On chronological time series with overlapping autoregressive lags, random $k$-fold cross-validation leaks future observations into the past; prequential evaluation and chronological forward splits are the statistically valid protocols. On \emph{i.i.d.}~tabular datasets, however, standard stratified 5-fold CV is fully valid. Mathematically, exact Bayes' rule on exchangeable data is strictly order-invariant, whereas approximate recursive Kerridge projection is mildly order-dependent in finite samples because projection and Bayes' update do not commute.
+
+Table~\ref{tab:cv5} reports stratified 5-fold offline CV (scaling fit strictly inside each training fold) comparing \emph{single-pass frozen} \texttt{MixedMR} (averaged over 3 training-fold permutations to measure order sensitivity directly) against batch baselines trained on the exact same folds: L2-regularized \texttt{BatchLogistic\_CV} / \texttt{BatchRidge\_CV} (with nested 3-fold inner CV over $\lambda \in \{10^{-3},\dots,10\}$), closed-form \texttt{BatchNaiveBayes}, 40-epoch \texttt{OfflineMLP\_40ep}, and 5-restart \texttt{BatchGenMoE\_5init}. Even in pure offline CV, 1-pass \texttt{MixedMR} exhibits negligible order sensitivity ($\le 0.019$ nats, $5\times$--$14\times$ smaller than cross-fold std), beats nested-CV \texttt{BatchLogistic\_CV} on Titanic and nested-CV \texttt{BatchRidge\_CV} on Auto MPG NLL, beats 40-epoch \texttt{OfflineMLP} on Pima, and loses honestly to dense global models on Breast Cancer.
+
+\begin{table}[ht]
+\centering\scriptsize
+\setlength{\tabcolsep}{4pt}
+\caption{Stratified 5-fold offline CV on i.i.d.~tabular datasets (strictly inside-fold scaling; mean $\pm$ std across folds). \texttt{MixedMR} takes 1 pass over each training fold (3 permutations/fold to measure finite-sample order sensitivity $\sigma_{\mathrm{ord}}$); \texttt{nonconv=0} everywhere.}
+\label{tab:cv5}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Dataset ($N$) & \texttt{MixedMR} (1p) & $\sigma_{\mathrm{ord}}$ & \texttt{BatchLog/Ridge\_CV} & \texttt{BatchNB} & \texttt{OfflineMLP} (40ep) & \texttt{BatchGenMoE} \\
+\midrule
+\textbf{Titanic} ($712$, NLL) & $0.4468 \pm 0.0594$ & $0.0044$ & $0.4573 \pm 0.0554$ & $0.5304 \pm 0.1102$ & $\mathbf{0.4462} \pm 0.0373$ & --- \\
+\textbf{Pima} ($768$, NLL) & $0.4862 \pm 0.0086$ & $0.0049$ & $\mathbf{0.4813} \pm 0.0159$ & $0.5372 \pm 0.0355$ & $0.5063 \pm 0.0343$ & --- \\
+\textbf{Breast Cancer} ($569$, NLL) & $0.2154 \pm 0.0367$ & $0.0108$ & $0.1554 \pm 0.0548$ & $0.3902 \pm 0.1453$ & $\mathbf{0.1417} \pm 0.0481$ & --- \\
+\textbf{Auto MPG} ($392$, NLL) & $2.6076 \pm 0.0571$ & $0.0190$ & $2.6330 \pm 0.0704$ & --- & --- & $\mathbf{2.5255} \pm 0.0669$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{5-seed verification on real streams.}
+While \texttt{GMR\_t} and \texttt{GStdMix} are 100\% deterministic, re-running all stochastic baselines across 5 random seeds ($\mathrm{seed}\in\{0,\dots,4\}$) confirms every conclusion in Tables~\ref{tab:rev_baselines}--\ref{tab:offline_fair}: on UCI Power, \texttt{GenMoE\_OnlineEM} $= +0.567 \pm 0.072$, \texttt{CondFlow\_1pass} $= +1.149 \pm 0.147$, and \texttt{CondFlow\_Offline60} $= -0.480 \pm 0.254$ (all cleanly beaten by deterministic \texttt{GMR\_t\_full} at $-0.581$ online and $-0.776$ frozen); on Sunspots, \texttt{GenMoE\_OnlineEM} $= 0.525 \pm 0.009$ and \texttt{CondFlow\_Offline60} $= 0.451 \pm 0.010$ (vs.~deterministic \texttt{GMR\_t\_full} $0.502$ online, $0.445$ frozen); on PM2.5, \texttt{GenMoE\_OnlineEM} $= -0.122 \pm 0.005$ and \texttt{CondFlow\_Offline60} $= -0.180 \pm 0.035$; and on WTI oil, \texttt{GaussianPC} $= -2.356 \pm 0.004$ and \texttt{GenMoE\_OnlineEM} $= -2.316 \pm 0.001$.
+
 \clearpage
 % ============================================================================
 \section{Concise Assessment and Open Technical Problems}

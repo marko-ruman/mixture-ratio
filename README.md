@@ -174,6 +174,8 @@ To evaluate both streaming and offline paradigms fairly — with matched compone
   - *Small data (`N_train = 200`):* 1-pass **frozen** `GMR_t_full` beats 5-restart `GenMoE_BatchEM` and 40-epoch `CondFlow_Offline` on **UCI `Power`** (`2.521` vs `4.948` and `3.453`, `p_holm ≤ 7.5e-54`) and **Sunspots** (`0.538` vs `0.587` and `0.656`), and avoids Batch EM's collapse on WTI (`-2.072` vs `-0.175`).
   - *Abundant data (`N_train = 60%`):* Multi-restart `GenMoE_BatchEM` wins honestly on UCI `Power` (`-1.045`), PM2.5 (`-0.246`), and Sunspots (`0.417`), yet strictly **frozen** 1-pass `GMR_t_full` still beats 40-epoch `CondFlow_Offline` on UCI `Power` (`-0.776` vs `-0.661`, `p_holm=4.5e-7`) and ties it on PM2.5 (`p_holm=0.52`) and Sunspots (`p_holm=0.49`).
 
+- **Offline 5-Fold Tabular CV & 5-Seed Verification (`scripts/run_cv_and_multiseed_checks.py`):** On i.i.d. tabular datasets (inside-fold scaling, nested 3-fold L2-CV for batch Logistic/Ridge), 1-pass frozen `MixedMR` shows minimal finite-sample order sensitivity (`±0.0044–0.0190` nats across training permutations), beats nested-CV `BatchLogistic_CV` on **Titanic** (`0.4468` vs `0.4573`, tying 40-epoch `OfflineMLP 0.4462`), beats 40-epoch `OfflineMLP` on **Pima** (`0.4862` vs `0.5063`), beats nested-CV `BatchRidge_CV` on **Auto MPG** NLL (`2.6076` vs `2.6330`), and loses to dense global models on **Breast Cancer** (`0.2154` vs `0.1417`). Re-running all stochastic baselines across 5 random seeds on the 4 real streams confirms every ranking (`UCI Power`: `CondFlow_Offline60 = -0.480 ± 0.254` vs deterministic frozen 1-pass `GMR_t_full = -0.776`; `Sunspots`: `GenMoE_OnlineEM = 0.525 ± 0.009` vs `GMR_t_full = 0.502`).
+
 ![Reviewer Baselines Comparison](reports/reviewer_baselines_comparison.png)
 
 ### 3. Continuous Synthetic & Complement Stress Tests (Exp C1–C3)
@@ -262,6 +264,7 @@ PYTHONPATH=src python scripts/run_continuous_mr_experiments.py
 PYTHONPATH=src python scripts/run_mixed_real_benchmarks.py
 PYTHONPATH=src python scripts/run_extended_real_benchmarks.py
 PYTHONPATH=src python scripts/run_reviewer_baselines.py
+PYTHONPATH=src python scripts/run_cv_and_multiseed_checks.py
 ```
 
 *(On Windows PowerShell, prefix with `$env:PYTHONPATH="src"; ` instead of `PYTHONPATH=src `.)*
