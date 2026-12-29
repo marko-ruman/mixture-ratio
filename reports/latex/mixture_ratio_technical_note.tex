@@ -72,7 +72,7 @@
 \begin{algobox}{Context \& Roadmap for the Reader (Recap Since 2018--2021)}
 \textbf{Background:} Mixture Ratios (MR) were introduced in Ruman's 2018 MSc thesis (\emph{Mixture Ratios for Decision Making}, FJFI ČVUT), condensed for discrete Markov chains in Ruman \& Kárný (ICCAIRO 2019, referred to below as \emph{Paper~D}), and published as a general exponential-family framework in Kárný \& Ruman (\emph{IJACSP} 2021, 35:660--675, referred to below as \emph{Paper~C}). The key idea is simple: conditioning a \emph{joint} finite mixture over $(O_t, \rho_t)$ produces a ratio of mixtures whose component weights $w_c(\rho_t, \Theta)$ depend dynamically on the regressor $\rho_t$ without introducing extra gating parameters.\\[3pt]
 \textbf{What remained open after Paper~C (2021):} (1)~Only the discrete Markov case had working code; MSc Ch.~6 derived a continuous Gaussian/NIG version on paper (with several hand-derivation typos and an untested ``very flat Gaussian'' complement) that was never implemented, and the mixed discrete--continuous case (Remark~11) existed only as an outline. (2)~Paper~C's component-wise forgetting rule (§4.3) and Paper~D's forgetting anomaly (Table~II) were unresolved. (3)~The doctoral thesis opponents requested non-MR data, Taylor-vs.-MC scaling checks, real-world benchmarks, and comparisons with Generative MoE/CWM, Probabilistic Circuits (PCs), and Normalizing Flows.\\[3pt]
-\textbf{How to read this note:} \textbf{Section~1} gives the unified discrete/continuous/mixed model from scratch (including a 4-regime taxonomy table and worked example). \textbf{Section~2} solves the continuous/mixed complement problem $G_{t;c}$ (Proposition~1). \textbf{Section~3} derives the simplified Bayes + Kerridge + precision-Taylor updates (Proposition~2) and walks through the exact simplifications and errata relative to MSc~2018 and Paper~C~2021 (§3.5). \textbf{Section~4} summarizes the single-pass algorithm; \textbf{Sections~5--6} define all evaluation metrics and statistical tests, catalog all synthetic and real datasets, present the complete empirical results, and summarize open problems.
+\textbf{How to read this note:} \textbf{Section~1} gives the unified discrete/continuous/mixed model from scratch (including a 4-regime taxonomy table and worked example). \textbf{Section~2} solves the continuous/mixed complement problem $G_{t;c}$ (Proposition~1). \textbf{Section~3} derives the simplified Bayes + Kerridge + precision-Taylor updates (Proposition~2) and walks through the exact simplifications and errata relative to MSc~2018 and Paper~C~2021 (§3.5). \textbf{Section~4} summarizes the single-pass algorithm; \textbf{Sections~5--6} define all evaluation metrics and statistical tests, catalog all synthetic and real datasets, present the complete empirical results, and close with an executive summary scorecard, key takeaways, and open problems.
 \end{algobox}
 
 % ============================================================================
@@ -1000,22 +1000,74 @@ Dataset ($N$) & \texttt{MixedMR} (1p) & $\sigma_{\mathrm{ord}}$ & \texttt{BatchL
 \paragraph{5-seed verification on real streams.}
 While \texttt{GMR\_t} and \texttt{GStdMix} are 100\% deterministic, re-running all stochastic baselines across 5 random seeds ($\mathrm{seed}\in\{0,\dots,4\}$) confirms every conclusion in Tables~\ref{tab:rev_baselines}--\ref{tab:offline_fair}: on UCI Power, \texttt{GenMoE\_OnlineEM} $= +0.567 \pm 0.072$, \texttt{CondFlow\_1pass} $= +1.149 \pm 0.147$, and \texttt{CondFlow\_Offline60} $= -0.480 \pm 0.254$ (all cleanly beaten by deterministic \texttt{GMR\_t\_full} at $-0.581$ online and $-0.776$ frozen); on Sunspots, \texttt{GenMoE\_OnlineEM} $= 0.525 \pm 0.009$ and \texttt{CondFlow\_Offline60} $= 0.451 \pm 0.010$ (vs.~deterministic \texttt{GMR\_t\_full} $0.502$ online, $0.445$ frozen); on PM2.5, \texttt{GenMoE\_OnlineEM} $= -0.122 \pm 0.005$ and \texttt{CondFlow\_Offline60} $= -0.180 \pm 0.035$; and on WTI oil, \texttt{GaussianPC} $= -2.356 \pm 0.004$ and \texttt{GenMoE\_OnlineEM} $= -2.316 \pm 0.001$.
 
-\FloatBarrier
+\clearpage
 % ============================================================================
-\section{Concise Assessment and Open Technical Problems}
+\section{Experimental Conclusions, Key Takeaways, and Open Problems}
 % ============================================================================
 
-\paragraph{Empirical regime profile.}
-The unified MR model is \emph{not} a general replacement for large offline neural/flow estimators or global additive linear/logistic models when all covariates act linearly together (M3, M4). Its strongest, statistically validated niche is \textbf{single-pass, tuning-free, calibrated Bayesian online inference} on small-to-medium tabular and dynamic streams:
-\begin{itemize}
-  \item \textbf{Online mixed/continuous classification:} \texttt{MixedMR} achieved the best NLL and Brier score on \textbf{4 of 5} real-world classification tasks (M2, R4a, R5, R6), winning $100\%$ of stream orders on Titanic and Pima ($p_{\mathrm{Holm}} = 1.83\times 10^{-4}$). Note: on imbalanced Pima, its conservative probabilities yield lower F1 at threshold $0.5$ ($0.571$ vs.~NaiveBayes $0.632$).
-  \item \textbf{Sparse regime-switching dynamics:} Dynamic weights yield large, significant gains over constant-weight \texttt{StdMix} and \texttt{OnlineMoE} on rare-event overrides and state-dependent lag switching (both discrete and continuous).
-  \item \textbf{Smooth/additive regression and abrupt shifts:} Constant-weight \texttt{StdMix} is cheaper and ties or wins on ETTh1, WTI oil, and PM2.5 lag-2; on abrupt switches, row-wise decay in \texttt{StdMix} outperforms global joint-table decay in \texttt{MR}.
-\end{itemize}
+Across more than $500{,}000$ recursive Bayesian updates spanning synthetic non-MR processes, 11 public real-world datasets (14 tasks), 3 evaluation regimes, and stratified 5-fold offline CV, the empirical evidence paints a consistent, non-oversold picture. Table~\ref{tab:summary_scorecard} synthesizes every experimental block into a single reference scorecard.
 
-\paragraph{Three concrete open problems for future work.}
+\begin{table}[!ht]
+\centering\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\caption{Executive summary scorecard of all experimental blocks in Section~5. All MR results use zero hyperparameter tuning across tasks, strict causal ordering (except offline 5-fold CV in Table~\ref{tab:cv5}), and achieve \texttt{nc=0} everywhere.}
+\label{tab:summary_scorecard}
+\begin{tabular}{@{}
+  >{\raggedright\arraybackslash}p{2.9cm}
+  >{\raggedright\arraybackslash}p{4.6cm}
+  >{\raggedright\arraybackslash}p{4.4cm}
+  >{\raggedright\arraybackslash}p{3.0cm}@{}}
+\toprule
+\textbf{Experimental Block} & \textbf{Key Quantitative Result (Where MR Excels)} & \textbf{Caveats / Where Baselines Win} & \textbf{Takeaway} \\
+\midrule
+\textbf{1. Theory \& Numerics}\newline (Tests, Gate~0, Exp~2, C1) &
+33/33 unit tests ($10^{-9}$ exact reductions); Taylor vs.~MC KL $\in [2.5, 6.0]\!\times\!10^{-3}$ at $11.3\times$--$34.1\times$ speedup; Prop.~1 preserves $w_0|c_0 = 0.846$ under scaling/shifting; \texttt{nc=0}, damping $\le 0.38\%$. &
+Gate~0 $E\!=\!\underline{M}$ differs from Paper~C ($-1.79$ vs.~$-9.12$) because the literal matrix was unpublished; fixing $\partial H/\partial\Theta_{\tilde c}$ improves MR by $-0.67$ nats. &
+Numerically bulletproof; eliminates flat-Gaussian collapse and variance-$r$ blow-up. \\[5pt]
+\textbf{2. Discrete Non-MR \& Switching}\newline (Exp~1, Showcase, Exp~3) &
+\#1 on \texttt{context\_hmm} ($|O|\!=\!5,8$, 97\% win); $-16.5$ to $-41.1$ nats vs.~\texttt{StdMix} on \texttt{rare\_fault}/\texttt{state\_lag\_switch}; up to $500.8\times$ fewer params than full Markov; leads small-data prefixes ($t\le 100, 300$). &
+Full 4{,}096-state \texttt{EmpMarkov} overtakes pairwise MR on \texttt{alice\_chars} $@T$ ($1.438$ vs.~$1.542$); \texttt{MoE\_1pass} leads deterministic \texttt{rare\_fault\_lag4}. Structure dominates ($1.542\to 1.449$ with bigrams). &
+Dynamic weights shine on sparse context switching; structure choice matters most on real text. \\[5pt]
+\textbf{3. Continuous Streaming}\newline (Regimes A \& C, Table~\ref{tab:rev_baselines}) &
+Matched \texttt{GMR\_t\_full} ranks \#1 overall on \texttt{cont\_rare\_lag2} ($0.881$), \texttt{cont\_tar\_lag2} ($0.958$, 100\% win), UCI Power ($-0.581$, beats \texttt{GStdMix\_full}, \texttt{GenMoE}, \texttt{WinEM}, \texttt{PC}, \texttt{Flow}), and Sunspots ($0.502$); \texttt{bigram} leads MR on PM2.5 ($-0.114$, best $@200$: $+0.030$). &
+\texttt{GenMoE\_OnlineEM} edges out PM2.5 $@T$ ($-0.130$); \texttt{PC}/\texttt{StdMix}/\texttt{MoE} win on 2020-shock WTI oil ($-2.354$ to $-2.309$ vs.~$-2.224$). Higher Python step latency ($2.1$--$4.2$\,ms vs.~$0.15$--$0.26$\,ms). &
+Clearly beats online EM, window-EM, PC/SPN, and 1-pass flows on coupled nonlinear streams. \\[5pt]
+\textbf{4. Frozen Offline Fairness}\newline (Regime B, Table~\ref{tab:offline_fair}) &
+Small data ($N_{\mathrm{train}}\!=\!200$): 1-pass frozen \texttt{GMR\_t\_full} crushes 5-restart Batch EM \& 40-epoch Flow on UCI Power ($2.521$ vs.~$4.948/3.453$) and Sunspots ($0.538$ vs.~$0.587/0.656$); avoids Batch EM's WTI collapse ($-2.072$ vs.~$-0.175$). &
+Abundant stationary data ($N_{\mathrm{train}}\!=\!60\%$): multi-restart Batch EM legitimately wins on UCI Power ($-1.045$), PM2.5 ($-0.246$), and Sunspots ($0.417$). Frozen \texttt{GMR\_t\_full} still beats/ties 40-epoch Flow. &
+Bayesian predictive uncertainty protects scarce data; multi-pass EM wins with abundant stationary data. \\[5pt]
+\textbf{5. Mixed Cls.~\& Tabular CV}\newline (M1--M4, R4--R6, Table~\ref{tab:cv5}) &
+\#1 NLL \& Brier on 4/5 online classification tasks (M2, R4a, R5, R6; 100\% win on Titanic \& Pima, $p_{\mathrm{Holm}}\!=\!1.8\!\times\!10^{-4}$). In 5-fold CV: tiny order sensitivity ($\sigma_{\mathrm{ord}}\le 0.019$ nats); beats nested-CV Logistic (Titanic) \& Ridge (Auto MPG). &
+Global additive linear/logistic models win on online Auto MPG (M3), Breast Cancer (M4, $0.189$ vs.~$0.247$), and unsplit PM2.5 (M1, splitting \texttt{cbwd} hurts vs.~pure continuous); conservative F1 on imbalanced Pima ($0.571$ vs.~$0.632$). &
+Strong calibrated online classifier for mixed tabular features when interactions are non-additive. \\[5pt]
+\textbf{6. Non-Stationarity \& Forgetting}\newline (Fig.~\ref{fig:forgetting}, WTI) &
+Diagnoses Paper~C §4.3 ($\lambda\approx 0.53$ acts as $\sim 2\times$ LR damping), resolving Paper~D Table~II's stationary anomaly; exponential decay recovers both models on \texttt{abrupt\_switch\_O5}. &
+Under matched decay, row-wise \texttt{StdMix\_exp\_0.98} ($1406.7$) beats global joint-table \texttt{MR\_exp\_0.99} ($1462.7$); un-forgotten MR suffers on the 2020 WTI crash. &
+Global joint-table decay erodes unvisited contexts; localized forgetting is needed. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Key Strengths (Where Unified MR Excels).}
 \begin{enumerate}
-  \item \textbf{Online structure selection of $(C, \{S_c\})$:} Currently fixed a priori. On \texttt{alice\_chars} and M1 (\texttt{cbwd}-split PM2.5), choosing the right grouping of variables dominated performance more than dynamic weights.
+  \item \textbf{Zero-tuning, strictly 1-pass, $O(1)$-memory calibrated Bayesian inference:} Across all tasks the exact same prior defaults, Prop.~1 complement, and $\tau$-Taylor update deliver well-calibrated predictive distributions in a single pass with constant memory—avoiding learning-rate tuning, window sizing, and restart sensitivity.
+  \item \textbf{Native mixed discrete--continuous modeling with zero extra gating parameters:} A single unified factorization seamlessly handles pure discrete, pure continuous, mixed regression, and mixed classification (both target types and arbitrary mixed regressors), automatically generating input-dependent dynamic weights $w_c(\rho_t, \Theta)$.
+  \item \textbf{Decisive small-data and regime-switching protection:} Integrating out parameter uncertainty (predictive Student-$t$ and Dirichlet marginals) protects early prefixes ($t \le 100$--$300$) and small offline splits ($N_{\mathrm{train}}=200$) from the overfitting and variance spikes seen in point-estimate Online EM, rolling-window EM, and single-pass neural flows—while dynamic gating outperforms constant-weight \texttt{StdMix} by tens of nats on rare overrides and lag switches.
+  \item \textbf{Verified numerical reliability:} Replacing flat Gaussians (Prop.~1), variance-$r$ Taylor (Prop.~2), and generic \texttt{fsolve} ($O(K)$ Sherman--Morrison Newton + unique 1D $\nu$ solve) achieved \texttt{nonconverged=0} and damping $\le 0.38\%$ across every single benchmark, with negligible finite-sample order sensitivity ($\sigma_{\mathrm{ord}} \le 0.019$ nats) on exchangeable data.
+\end{enumerate}
+
+\clearpage
+\paragraph{Honest Weaknesses \& Practical Guidance (When Other Methods Win).}
+\begin{enumerate}
+  \item \textbf{Abundant stationary offline data:} When the entire dataset fits in memory, is stationary, and supports multiple restarts/epochs, offline \texttt{GenMoE\_BatchEM} (and multi-epoch normalizing flows) can legitimately sharpen parameter estimates beyond a single causal pass (Regime B at $N_{\mathrm{train}}=60\%$).
+  \item \textbf{Smooth, globally additive relationships without switching:} When covariates act linearly and additively together with no hidden regimes (e.g., Auto MPG, Breast Cancer, ETTh1, Seattle $T_{\max}$), global linear/logistic models or cheaper constant-weight \texttt{StdMix} match or beat MR with lower compute cost.
+  \item \textbf{Manual structure choice and global forgetting:} MR performance depends substantially on choosing between sparse (\texttt{pair}/\texttt{bigram}) and dense (\texttt{full}) groupings (e.g., \texttt{alice\_chars}, M1 \texttt{cbwd}-split PM2.5, UCI Power). Likewise, without localized forgetting, abrupt distribution shifts (2020 WTI shock, \texttt{abrupt\_switch\_O5}) penalize MR more than row-wise decaying \texttt{StdMix}.
+  \item \textbf{Compute overhead and high-dimensional perceptual data:} In pure Python, 1-pass \texttt{GMR\_t} ($2.1$--$4.2$\,ms/step) is roughly $10\times$--$20\times$ slower per step than Online EM or Discriminative MoE ($0.15$--$0.26$\,ms/step). Moreover, like all exponential-family mixture models, MR targets low-to-medium-dimensional tabular and dynamic streams rather than raw images or dense high-dimensional embeddings.
+\end{enumerate}
+
+\paragraph{Three Concrete Open Problems for Future Work.}
+\begin{enumerate}
+  \item \textbf{Online structure selection of $(C, \{S_c\})$:} Currently fixed a priori. On \texttt{alice\_chars}, UCI Power, and M1 (\texttt{cbwd}-split PM2.5), choosing the right grouping of variables dominated performance more than dynamic weights.
   \item \textbf{Localized/context-wise forgetting for joint tables:} Adapting exponential forgetting to decay only the locally active sub-region of $V_{t;c,D}$ and $\NIG_{t;c,m,i}$ would address both abrupt switches and volatility shocks (such as the 2020 WTI jump in Fig.~\ref{fig:ext}).
   \item \textbf{Higher-order / sigma-point quadrature and non-Gaussian continuous families:} Testing unscented/cubature integration against $\tau$-Taylor on sharp multimodal regimes and extending factors to Student-$t$ or Poisson/gamma exponential-family components.
 \end{enumerate}
