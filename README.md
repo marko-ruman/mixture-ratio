@@ -4,7 +4,7 @@
 
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/)
 [![Dependencies](https://img.shields.io/badge/deps-NumPy%20%7C%20SciPy-013243.svg)](pyproject.toml)
-[![Tests](https://img.shields.io/badge/tests-28%2F28%20passing-brightgreen.svg)](tests/)
+[![Tests](https://img.shields.io/badge/tests-32%2F32%20passing-brightgreen.svg)](tests/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Paper](https://img.shields.io/badge/IJACSP%202021-10.1002%2Facs.3219-orange.svg)](https://doi.org/10.1002/acs.3219)
 
@@ -164,7 +164,17 @@ Time-series comparisons use **Diebold–Mariano tests with Newey–West HAC vari
 
 ![Extended Real-World Benchmarks](reports/extended_real_benchmarks.png)
 
-### 2. Continuous Synthetic & Complement Stress Tests (Exp C1–C3)
+### 2. Reviewer-Requested Model Families (Online 1-Pass vs. Offline Multi-Pass)
+
+We also benchmark continuous `GMR_t` against **Generative MoE / CWM / GMAR** (`OnlineGenerativeMoE` via Online EM & `BatchGenerativeMoE` via 5-restart Batch EM), **Discriminative MoE** (`ContinuousOnlineMoE`), a 2-layer **Continuous Probabilistic Circuit / Gaussian SPN** (`OnlineGaussianPC`), and a PyTorch **Conditional Normalizing Flow** (`ConditionalNormalizingFlow`, Mixture-of-Logistics pushforward, both 1-pass online and 40-epoch offline) on synthetic switching + real-world streams including **UCI Household Electric Power Consumption (`uci_power_lag3`, Papamakarios et al. 2017 `[18]`)**:
+
+- **Online 1-pass neural flows struggle sharply:** `CondFlow_1pass` (2,042 params) loses to `GMR_t` (48 params) on `cont_rare_lag2` (`1.540` vs `0.934`, 100% win), `uci_power` (`+1.020` vs `-0.045`), `pm25` (`+1.249` vs `-0.066`), and `sunspots` (`1.689` vs `0.654`). On PM2.5's 40% tail, single-pass `GMR_t` (`-0.178`) matches 40-epoch offline `CondFlow_Offline` (`-0.171`, `p_holm=0.70`).
+- **Sparse rare-event switching & UCI `Power`:** `GMR_t` ranks **#1 overall** on `cont_rare_lag2` (100% win vs `GStdMix`, `GenMoE_OnlineEM`, `DiscMoE`, `CondFlow`, `LinearAR`, `p_holm=0.0117`). On `uci_power_lag3` (1-pass), `GMR_t` (`-0.045`) beats `GenMoE_OnlineEM` (`+0.481`), `DiscMoE` (`+0.126`), `PC/SPN` (`+1.131`), `Flow` (`+1.020`), and `LinearAR` (`+0.673`), while `GStdMix` wins online (`-0.231`) and `GenMoE_BatchEM` wins offline (`-1.045`).
+- **Honest wins for full-covariance `GenMoE_OnlineEM`:** On dense multi-lag streams (`cont_tar_lag2`: `1.032` vs `1.121`; `pm25_cont_lag3`: `-0.130` vs `-0.066`; `sunspots_lag3`: `0.517` vs `0.654`), full-covariance Online EM beats *pairwise* `GMR_t` and runs ~10× faster (`0.22` vs `2.2 ms/step`).
+
+![Reviewer Baselines Comparison](reports/reviewer_baselines_comparison.png)
+
+### 3. Continuous Synthetic & Complement Stress Tests (Exp C1–C3)
 
 - **Exp C1 (heterogeneous-dim complement, `[[0,1],[0,2,3]]`, 15 MC):** `flat_sig1000` collapses component 0's weight to **`0.259`** (`NLL=1.220, RMSE=1.016`). Our `empirical_marginal` keeps **`0.835`** (`0.718, 0.623`) and survives $\times 50/\times 0.2/\times 10$ rescaling + shifts (`emp_aff_z`: **`0.846`**, `NLL=0.644`).
 - **Exp C2 (15 MC, $T=600$):** `GMR` beats `GStdMix` significantly on all three non-MR streams ($p \le 0.0084$), ranking **#1 overall** on `paper_c_51` (`-0.630` vs `GStdMix -0.602`, `LinearAR 2.250`, `OnlineMoE 1.397`), `cont_rare_lag2` (`0.935`, 93% win vs both), and `cont_rare_lag4` (`0.934`, 93% win vs `GStdMix`, 87% vs `MoE`). On smooth `cont_tar_lag2`, `OnlineMoE` wins (`1.041` vs `1.115`).
@@ -172,7 +182,7 @@ Time-series comparisons use **Diebold–Mariano tests with Newey–West HAC vari
 
 ![Continuous MR Results](reports/continuous_mr_results.png)
 
-### 3. Discrete Switching, Taylor Accuracy & Fair Forgetting
+### 4. Discrete Switching, Taylor Accuracy & Fair Forgetting
 
 - **Gate 0 (Paper C §5.3 Table 1, 200 MC, $\lambda=1$):** `E=M`: `-0.5250/-0.4908/1.2669` (Paper C: `-0.7001/-0.7818/1.0583`); `E=S`: `-0.2713/-0.2803/1.2315` (Paper C: `-0.5729/-0.5957/0.9377`); `E=M_fixed` (reconstructed; literal matrix unpublished): `-1.7904/-1.4838/1.8639`.
 - **Taylor vs. MC ($S=2000$) & scaling:** `KL(Taylor||MC) = 2.49e-3` to `5.97e-3` at **`11.3x–34.1x` speedup**. At `|O|=5, |c|=6`: **`156` params vs. `78,125`** for a full Markov table (**`500.8x` compression**).
@@ -218,12 +228,13 @@ src/mr/
   baselines.py            # EmpiricalMarkov, OnlineMoE, OnlineARMLP, Online_PC, ChowLiu
   gaussian_baselines.py   # ContinuousBayesianLinearAR, OnlineMoE
   mixed_baselines.py      # MixedOnlineNaiveBayes, MixedOnlineLogistic, MixedOnlineMLP
+  reviewer_baselines.py   # GenMoE/CWM (Online & Batch EM), Gaussian PC/SPN, Cond. Flow
   data.py                 # Synthetic generators & cached real-world loaders
   stats.py                # Diebold-Mariano (Newey-West HAC), block bootstrap, Wilcoxon, Holm
 examples/
   quickstart_tutorials.py # 4 runnable tutorials (discrete, continuous, mixed, forgetting)
 scripts/                  # All benchmark & ablation runners
-tests/                    # 28 unit tests (exact reductions, FD checks, affine invariance, stats)
+tests/                    # 32 unit tests (exact reductions, FD checks, affine invariance, baselines, stats)
 docs/                     # CONTINUOUS_MR_THEORY.md & agent brief
 reports/                  # Plots, JSON results, defense report, LaTeX technical note
 ```
@@ -248,6 +259,7 @@ PYTHONPATH=src python scripts/run_mr_advantage_showcase.py
 PYTHONPATH=src python scripts/run_continuous_mr_experiments.py
 PYTHONPATH=src python scripts/run_mixed_real_benchmarks.py
 PYTHONPATH=src python scripts/run_extended_real_benchmarks.py
+PYTHONPATH=src python scripts/run_reviewer_baselines.py
 ```
 
 *(On Windows PowerShell, prefix with `$env:PYTHONPATH="src"; ` instead of `PYTHONPATH=src `.)*

@@ -682,6 +682,72 @@ Task (type, size) & MR & \texttt{StdMix}/\texttt{NB} & \texttt{Lin}/\texttt{Log}
 \end{figure}
 
 \clearpage
+\subsection{Comparison Against Reviewer-Requested Model Families}
+
+To address every modeling and baseline family requested in the doctoral opponent reviews, we compare \texttt{GMR\_t} directly against: (i)~classical \textbf{Discriminative MoE} (Jacobs et al.~1991, single-pass softmax-gated Adam), (ii)~\textbf{Generative MoE / CWM / GMAR} (Xu, Jordan \& Hinton~1994; Gershenfeld et al.~1999; Kalliovirta et al.~2015, both strictly causal Online EM and 5-restart offline Batch EM), (iii)~a 2-layer \textbf{Continuous Probabilistic Circuit / Gaussian SPN} (Choi et al.~2020, Online EM with exact marginalization over $O_t$), and (iv)~a \textbf{Conditional Normalizing Flow} (Mixture-of-Logistics pushforward with exact analytic log-Jacobian, Papamakarios et al.~2021 / Uria et al.~2016, both 1-pass online and 40-epoch offline Adam). Table~\ref{tab:model_matrix} contrasts their structural properties.
+
+\begin{table}[ht]
+\centering\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\caption{Model-property comparison across reviewer-requested probabilistic model families.}
+\label{tab:model_matrix}
+\begin{tabular}{@{}*{7}{>{\raggedright\arraybackslash}p{2.22cm}}@{}}
+\toprule
+\textbf{Property} & \textbf{Unified MR (ours)} & \textbf{StdMix} & \textbf{Disc.~MoE (1991)} & \textbf{GenMoE / CWM / GMAR} & \textbf{Prob.~Circuit / SPN (2020)} & \textbf{Cond.~Flow / AR (2016/21)} \\
+\midrule
+Exact likelihood & Yes & Yes & Yes & Yes & Yes & Yes \\
+Exact marginalization & Yes & Yes & No (cond.~only) & Yes & Yes (tractable) & No (in general) \\
+Dynamic gating & Zero-param ($w_c(\rho_t)$) & No (fixed $\alpha_c$) & Parametric gate $\gamma$ & Implicit via full $p(x)$ & Implicit via leaf prod. & Neural conditioner \\
+Sparse complements & Yes ($G_{t;c}$, Prop.~1) & N/A (cond.) & N/A (cond.) & Full $\Sigma_c$ typical & Factorized leaves & Full dense net \\
+1-pass Bayesian post. & Yes (approx.~Kerridge) & Yes (approx.) & No (SGD/Adam) & No (Online EM point est.) & No (Online EM point est.) & No (SGD/Adam) \\
+Mixed disc./cont. & Native (unified) & Native & Requires enc. & Requires hybrid & Native (mixed leaves) & Awkward (dequant.) \\
+High-D images/raw & Weak (tabular/EF) & Weak & Good & Weak & Moderate & Strong \\
+Latency (CPU, 1-pass) & $1.6$--$2.2$\,ms & $0.6$--$0.8$\,ms & $0.11$--$0.13$\,ms & $0.16$--$0.22$\,ms & $0.07$\,ms & $1.7$\,ms \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[ht]
+\centering\scriptsize
+\setlength{\tabcolsep}{3.2pt}
+\caption{Quantitative comparison vs.~reviewer-requested baselines (lower NLL is better). Real streams report strictly causal 1-pass post-warmup mean NLL (\texttt{@T}) and 40\% chronological test-tail NLL (\texttt{tail40}) in original target units; offline models train on the first 60\% prefix. Bold marks best strictly \emph{1-pass online} model per row; $^*$marks multi-pass offline.}
+\label{tab:rev_baselines}
+\begin{tabular}{@{}lccccccc|cc@{}}
+\toprule
+Dataset (metric) & \texttt{GMR\_t} & \texttt{GStdMix} & \texttt{GenMoE} & \texttt{DiscMoE} & \texttt{PC/SPN} & \texttt{Flow} & \texttt{LinAR} & \texttt{GenMoE}$^*$ & \texttt{Flow}$^*$ \\
+ & (1-pass) & (1-pass) & (O-EM) & (1-pass) & (O-EM) & (1-pass) & (1-pass) & (Batch EM) & (40 ep) \\
+\midrule
+\texttt{cont\_rare\_lag2} (@200, 10 MC) & $\mathbf{1.062}$ & $1.109$ & $1.133$ & $1.176$ & $1.080$ & $1.704$ & $1.277$ & --- & --- \\
+\texttt{cont\_rare\_lag2} (@600, 10 MC) & $\mathbf{0.934}$ & $1.006$ & $1.040$ & $0.990$ & $0.984$ & $1.540$ & $1.239$ & --- & --- \\
+\texttt{cont\_tar\_lag2} (@600, 10 MC) & $1.121$ & $1.128$ & $\mathbf{1.032}$ & $1.043$ & $1.038$ & $1.353$ & $1.151$ & --- & --- \\
+\midrule
+\textbf{UCI Power} [18] (@T, $T=5000$) & $-0.045$ & $\mathbf{-0.231}$ & $+0.481$ & $+0.126$ & $+1.131$ & $+1.020$ & $+0.673$ & --- & --- \\
+\textbf{UCI Power} [18] (tail40) & $-0.043$ & $\mathbf{-0.552}$ & $+0.349$ & $-0.141$ & $+1.057$ & $+0.777$ & $+0.488$ & $-1.045$ & $-0.661$ \\
+\textbf{PM2.5} cont.~lag3 (@T, $T=4997$) & $-0.066$ & $-0.063$ & $\mathbf{-0.130}$ & $+0.012$ & $+0.408$ & $+1.249$ & $+0.068$ & --- & --- \\
+\textbf{PM2.5} cont.~lag3 (tail40) & $-0.178$ & $-0.156$ & $\mathbf{-0.223}$ & $-0.117$ & $+0.276$ & $+0.980$ & $+0.019$ & $-0.246$ & $-0.171$ \\
+\textbf{Sunspots} lag3 (@T, $T=2817$) & $0.654$ & $0.658$ & $\mathbf{0.517}$ & $0.738$ & $0.643$ & $1.689$ & $0.740$ & --- & --- \\
+\textbf{Sunspots} lag3 (tail40) & $0.569$ & $0.576$ & $\mathbf{0.421}$ & $0.697$ & $0.562$ & $1.792$ & $0.653$ & $0.417$ & $0.436$ \\
+\textbf{WTI oil} lag3 (@T, $T=5000$) & $-2.224$ & $-2.309$ & $-2.315$ & $-2.318$ & $\mathbf{-2.354}$ & $-2.295$ & $-2.058$ & --- & --- \\
+\textbf{WTI oil} lag3 (tail40) & $-2.047$ & $-2.160$ & $-2.166$ & $-2.167$ & $\mathbf{-2.210}$ & $-2.177$ & $-1.739$ & $-2.148$ & $-2.221$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.98\linewidth]{reviewer_baselines_comparison.png}
+  \caption{Comparison against reviewer-requested model families (Online EM GenMoE/CWM, Discriminative MoE, Online Gaussian PC/SPN, Conditional Normalizing Flow 1-pass and 40-epoch offline, and Batch EM GenMoE/CWM). Top-right shows single-core CPU latency (log scale).}
+  \label{fig:rev_baselines}
+\end{figure}
+
+Table~\ref{tab:rev_baselines} and Fig.~\ref{fig:rev_baselines} clarify the exact trade-offs without overselling:
+\begin{itemize}
+  \item \textbf{Single-pass neural flows struggle severely online:} \texttt{CondFlow\_1pass} (2{,}042 params) loses to \texttt{GMR\_t} on \emph{every} tested synthetic and real stream except WTI log-returns (e.g., $1.020$ vs.~$-0.045$ on UCI Power, $p_{\mathrm{Holm}} = 3.0\times 10^{-41}$; $1.249$ vs.~$-0.066$ on PM2.5, $p_{\mathrm{Holm}} = 2.5\times 10^{-73}$), even though 40-epoch offline \texttt{CondFlow}$^*$ is strong on stationary tails—and on PM2.5, single-pass 48-parameter \texttt{GMR\_t} ($-0.178$) matches 40-epoch 2{,}042-parameter \texttt{CondFlow}$^*$ ($-0.171$, $p_{\mathrm{Holm}} = 0.70$).
+  \item \textbf{Sparse rare-event switching \& UCI Power [18]:} \texttt{GMR\_t} ranks \#1 overall on \texttt{cont\_rare\_lag2} (100\% win vs.~\texttt{GStdMix}, \texttt{GenMoE\_OnlineEM}, \texttt{DiscMoE}, \texttt{CondFlow}, and \texttt{LinAR}, $p_{\mathrm{Holm}} = 0.0117$). On UCI Power [18] (online 1-pass), \texttt{GMR\_t} ($-0.045$) beats \texttt{GenMoE\_OnlineEM} ($+0.481$, $p_{\mathrm{Holm}} = 2.2\times 10^{-3}$), \texttt{DiscMoE} ($+0.126$, $0.025$), \texttt{PC/SPN} ($+1.131$), \texttt{Flow} ($+1.020$), and \texttt{LinAR} ($+0.673$), while \texttt{GStdMix} leads online ($-0.231$) and \texttt{GenMoE}$^*$ leads offline ($-1.045$).
+  \item \textbf{Where full-covariance \texttt{GenMoE\_OnlineEM} wins:} On dense multi-lag smooth streams (\texttt{cont\_tar\_lag2}, PM2.5 lag-3, Sunspots lag-3), full-covariance Online EM (\texttt{GenMoE\_OnlineEM}) outperforms pairwise \texttt{GMR\_t} ($p_{\mathrm{Holm}} \le 9.4\times 10^{-6}$) and runs $\sim 10\times$ faster ($0.22$ vs.~$2.2$\,ms/step) because its full $\Sigma_c$ captures joint lag-1--3 correlations simultaneously, whereas our pairwise \texttt{GMR\_t} restricts each component to a single lag. This confirms that component structure choice—not only dynamic gating—drives accuracy on dense continuous AR streams.
+\end{itemize}
+
+\clearpage
 % ============================================================================
 \section{Concise Assessment and Open Technical Problems}
 % ============================================================================

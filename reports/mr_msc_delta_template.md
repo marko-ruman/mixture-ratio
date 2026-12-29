@@ -1,37 +1,42 @@
-# Delta Template: MSc Thesis (2018) vs. ICCAIRO 2019 (Paper D) vs. IJACSP 2021 (Paper C)
+# Verified Lineage & Delta Matrix: MSc Thesis (2018) → Paper D (2019) → Paper C (2021) → New PhD Extensions
 
-> **Purpose:** Directly answers **Assoc. Prof. Petr Novotný (Q1 / §3.2)** — clearly separating what is new in **Paper C (IJACSP 2021)** relative to:
-> 1. **MSc Thesis** (*Ruman 2018, "Mixture Ratios for Decision Making", FJFI ČVUT*),
-> 2. **Paper D** (*Ruman & Kárný, ICCAIRO 2019, "Dynamic Mixture Ratio Model", pp. 92–99*), and
-> 3. Prior **MoE / CWM** literature (Xu, Jordan & Hinton 1994; Gershenfeld et al. 1999).
+> **Purpose:** Directly answers **Assoc. Prof. Petr Novotný (Q1, §3.2, and Recommendation #3)** and **doc. Ondřej Straka (#4)** with complete transparency — clearly disclosing every overlap with the candidate's May 2018 MSc thesis (*Ruman 2018, "Mixture Ratios for Decision Making", FJFI ČVUT*) and separating it from:
+> 1. **Paper D** (*Ruman & Kárný, ICCAIRO 2019*, IEEE, pp. 92–99),
+> 2. **Paper C** (*Kárný & Ruman, IJACSP 2021*, 35:660–675, `DOI: 10.1002/acs.3219`),
+> 3. **Post-Paper-C PhD extensions** implemented and verified in this repository (`Mixture-Ratios` and `reports/latex/mixture_ratio_technical_note.pdf`), and
+> 4. Prior **MoE / CWM / GMAR** literature (Jacobs et al. 1991; Xu, Jordan & Hinton 1994; Gershenfeld et al. 1999; Kalliovirta et al. 2015).
 >
-> *Auto-populated from the PDFs in `legacy/mixture-ratio/publications/` — review items marked `[VERIFY]` against full chapters before finalizing slides.*
+> **Note for the defense:** Provide the MSc thesis PDF (`legacy/mixture-ratio/publications/Mixture Ratios for Decision Making[Master's thesis].pdf`) alongside this sheet. Every cell below was verified verbatim against the PDFs.
 
-## 1. Lineage Comparison Matrix
+---
 
-| Aspect | MSc Thesis (Ruman 2018) | Paper D (ICCAIRO 2019) | Paper C (IJACSP 2021, `10.1002/acs.3219`) |
-|---|---|---|---|
-| **Problem formulation** | Dynamic DM under natural conditions of control (Ch. 2–3); includes decision strategy design for futures trading (Ch. 7.3) | Dynamic DM focusing on high-order discrete Markov chains under natural conditions of control (§II–IV) | Closed-loop dynamic Markov model under natural conditions of control (Eq. 2), framed as universal approximator of dynamic systems |
-| **Model class / components** | General EF joint mixture ratio (Ch. 3); **both** Markov chain/Dirichlet (Ch. 5) **and** factorized Gaussian/NIG (Ch. 6, Cholesky `V^{-1}=GG^T`) | Discrete Markov chain mixture ratio with uniform complement $G_c$ and Dirichlet conjugate priors (§III–IV) | General EF joint mixture ratio with parameter-free complement factors $G_c(\underline{\rho}_{t;c})$ (Eqs. 13–15); covers Markov & NIW conceptually |
-| **Universal approximation argument** | Stated via density of finite Gaussian mixtures (Ch. 3) | Stated via finite Gaussian mixtures approximating joint pd (§III) | Emphasized as core thesis: constant-weight dynamic mixtures violate conditioning closure; ratios restore universal approximation (Eq. 14) |
-| **Approximate recursive learning** | Kerridge projection + first-order Taylor expansion of `L`'s (Ch. 4, Appendix Derivations 5.11–5.16) | Summarizes Kárný (2014) projection framework citing draft NN manuscript [32] | Full self-contained derivation: Kerridge projection onto product family $\mathcal{P}$ (Eqs. 18–24), Taylor expansion (Eqs. 25–26), caching Remark 2 |
-| **Forgetting mechanism** | Dynamic forgetting derived (Ch. 4.2); `[VERIFY exact formula vs. 2014/2021]` | **2014 ratio form:** $\lambda_t = (\int M P)^2 / \int M^2 P$ (§II Remark 1); tested on 100 MC runs (Table II): hurt by `+0.5733` nats (left open!) | **Updated form (§4.3):** $\lambda_t^{-1} = 1 + F / \hat F$, component-wise $\lambda_t, \lambda_{t;c} \in (0, 1)$ (our ablation shows it acts as ~2× LR damping, not exponential forgetting) |
-| **Empirical validation** | §7.1 Gaussian dynamic-weight visual; §7.2 200-MC Markov Table; §7.3 real commodity futures trading strategy | §V 200-MC Markov vs. `StdMix` (Table I: `-0.7001 / -0.6029 / -9.1191`) + Table II forgetting study (100 MC, `T=200`) | §5.1 Gaussian dynamic-weight visual; §5.3 200-MC discrete Table 1 (`-0.7001 / -0.5729 / -9.1191`); cites [35,36] for futures & earlier results |
-| **Post-Paper-C defense validation (this repo)** | — | — | Vectorized Python + full $\partial H/\partial\Theta_{\tilde c}$ fix (`-0.67` nats) + non-MR streams + Taylor-vs-MC + scaling + real-world benchmarks + forgetting/structure/prior ablations |
+## 1. Transparent Overlap Disclosure (No Spin)
 
-## 2. Explicit Delta vs. Generative MoE / CWM (Novotný Q1)
+- Paper C (§1.3, p. 661) explicitly cites the 2018 MSc thesis (`[35]`) and ICCAIRO 2019 (`[36]`) as *"direct predecessors of this paper."* However, Section 3.2 of the main PhD thesis summary omitted an explicit disclosure of which results originated in the MSc thesis.
+- **Exact overlapping figures/tables:**
+  - **Gaussian dynamic-weight simulation:** MSc 2018 §7.1 (Eq. 7.1, **Fig. 7.1**, pp. 41–42) = Paper C §5.1 (Eq. 27, **Fig. 1**, pp. 668–669) — *same parameters & simulation*.
+  - **Discrete 200-MC Markov Table (`E=M / E=S / E=M_fixed`):** MSc 2018 §7.2 (**Table 7.1**, pp. 45–47: `-0.7001 / -0.6029 / -9.1191`, med `-0.7818 / -0.5957 / -9.0598`, std `1.0583 / 0.9377 / 2.0317`) = Paper D §V (**Table I**, pp. 96–97: identical) = Paper C §5.3 (**Table 1**, p. 672: `-0.7001 / -0.5729 / -9.1191`, identical medians/mins/maxes/stds!).
+- **Do NOT claim Papers C & D introduced those 200-MC simulations.** State the overlap upfront, then state accurately what Paper D, Paper C, and the new doctoral extension below actually added.
 
-- **Parameterization & gating:**
-  - *MoE (Xu, Jordan & Hinton 1994):* Explicit discriminative gating network $w_c(\rho_t; \gamma)$ trained with EM/SGD — introduces extra gating parameters $\gamma$ and generally lacks conjugate single-pass Bayesian posteriors.
-  - *CWM (Gershenfeld et al. 1999):* Joint density $P(O, \rho) = \sum_c \alpha_c P_c(O \mid \rho) P_c(\rho)$ typically fit offline via batch EM.
-  - *Mixture Ratio (Paper C):* Defines the conditional model as a ratio of finite EF joint mixtures with parameter-free complement factors $G_c(\underline{\rho}_{t;c})$. The regressor-dependent weights $w_c(\rho_t, \Theta) = \frac{\alpha_c N_c(\rho_t, \Theta_c)}{\sum_{\tilde c} \alpha_{\tilde c} N_{\tilde c}(\rho_t, \Theta_{\tilde c})}$ emerge **automatically** with **zero extra gating parameters**, and admit single-pass approximate Bayesian recursive updating via KL projection.
-- **Exact methodological novelty across your own lineage (Novotný Q1 / Straka #4):**
-  - *Ruman (2018 MSc thesis)* introduced the MR parameterization, derived the discrete and factorized Gaussian/NIG approximate Bayesian updates, and prototyped a futures trading decision strategy.
-  - *Paper D (ICCAIRO 2019)* condensed the discrete Markov-chain formulation, evaluated the 200-MC simulation against `StdMix`, and explicitly documented (Table II) that the 2014 dynamic forgetting rule degraded performance on stationary data.
-  - *Paper C (IJACSP 2021)* unified the journal presentation around **conditioning closure / universal approximation**, refined the recursive Bayesian forgetting formulation to the bounded $[1 + F/\hat F]^{-1}$ form (§4.3), and established the general EF product-family projection with caching (Remark 2).
+---
 
-## 3. Honest Positioning (Limitations & Scope)
+## 2. Exact Four-Stage Lineage Comparison Matrix
 
-- This defense benchmark suite evaluates the **discrete** MR model (continuous factorized Gaussian/NIG from MSc Ch. 6 is left as future work — estimated ~2–4 hours to port using Cholesky `G` updates).
-- Paper C's dynamic-weight advantage over constant-weight `StdMix` is strongest when **regressor-dependent component switching dominates** (`context_hmm`, 97% win rate, though modest magnitude `0.0026–0.0045 nats/step`), whereas its large advantage over `MoE_1pass`, `AR_MLP_1pass`, and `Online_PC` comes primarily from **conjugate single-pass Bayesian updating and sparse factorization** (up to `500.8×` fewer parameters than a full Markov table).
-- Continuous Normalizing Flows (Pevný §3.2) are not directly benchmarked on discrete sequences without discretization; discrete comparisons cover `Online_PC`, `ChowLiu_PC`, `OnlineMoE`, `AR_MLP`, `EmpiricalMarkov`, and `StdMix`.
+| Aspect | MSc Thesis (May 2018) | Paper D (ICCAIRO 2019) | Paper C (IJACSP 2021, Q2) | New PhD Extension (This Repo, 2026) |
+|---|---|---|---|---|
+| **Core framing & theory** | Dynamic DM under natural conditions of control (Ch. 2–3) | High-order discrete Markov MR under natural conditions of control (§II–IV) | Unifies general EF MR around **conditioning closure / universal approximation** of dynamic models (§3, Eq. 14) | **Unified discrete + continuous + mixed MR** for *both* continuous & discrete outputs (`MixtureRatio` factory) |
+| **Model families implemented & tested** | Discrete Markov only (Ch. 5). Ch. 6 Gaussian/NIG derived on paper **with 4 algebraic typos**, never run (p. 41: *"under preparation"*) | Discrete Markov only (§IV–V) | Discrete Markov simulated (§5.3); NIW & mixed listed as future work (§6, p. 673) | **Discrete, continuous (chain-rule NIG), and arbitrary mixed discrete–continuous** (`28+` unit tests, `0` nonconv across `>500k` steps) |
+| **Complement $G_{t;c}(\underline{\rho}_{t;c})$** | Uniform for discrete; flat Gaussian idea unresolved for continuous | Uniform $1/\|\underline{\psi}_c^c\|$ (discrete only) | Abstract parameter-free $G_c(\underline{\rho}_{t;c})$ (Eq. 15; uniform in §5.3) | **NEW Proposition 1:** Proved flat Gaussian suffers Bartlett–Lindley collapse ($\sigma_0^{-(d_2-d_1)}\to 0$); derived **proper, parameter-free, affine-invariant causal 1D NIG marginal** $q_{t-1}(x_j)$ |
+| **Approximate Bayesian update / Taylor** | Kerridge projection + 1st-order Taylor (Ch. 4); legacy code omitted $\partial H/\partial\Theta_{\tilde c}$ | Summarizes Kárný (2014) projection framework | Self-contained derivation (Eqs. 18–26), component caching (Remark 2); printed Eq. (21) typo (`/G_c`) | **NEW Proposition 2:** Natural-precision ($\tau=1/r$) Taylor removing $1/(\nu-2)^2$ explosion (`+0.0502 → -0.0570` on PM2.5), DoF conservation, $O(K)$ Sherman–Morrison solver, fixed $\partial H/\partial\Theta_{\tilde c}$ (`-0.67` nats) & Eq. (21) typo |
+| **Forgetting rule** | Remark 3 (p. 23): briefly notes 2014 rule was dropped ($\lambda=1$); **no table or plots** | **NEW: Table II & Fig. 4** — 100-MC quantitative test of 2014 ratio rule (`+0.5733` nats) | **NEW theory (§4.3):** replaced 2014 ratio rule with **Kárný's 2020** bounded rule $\lambda_t = [1 + F/\hat F]^{-1}$ (citing ECC 2020 `[43]`) | Diagnosed both: $\lambda \approx 0.52\text{–}0.54$ acts as **~2× LR damping** rather than exponential forgetting (explaining Paper D Table II!), plus fair `StdMix_exp` ablation |
+| **Empirical validation** | §7.1 Fig. 7.1, §7.2 Table 7.1, §7.3 discrete commodity futures trading strategy | Table I (= MSc Table 7.1) + **new Table II** forgetting study | Fig. 1 (= MSc Fig. 7.1) + Table 1 (= MSc Table 7.1); cites `[35,36]` for futures & predecessors | **Non-MR switching streams**, **Taylor-vs-MC ($S=2000$) & scaling** (`500.8×` compression), **13+ real-world benchmarks**, **reviewer baselines** (GenMoE/CWM Online & Batch EM, DiscMoE, GaussianPC/SPN, Cond. Normalizing Flow), **DM-HAC & Holm–Bonferroni Wilcoxon** tests |
+
+---
+
+## 3. Exact Positioning vs. Prior Literature (Novotný Q1 & p. 4, Straka #4, Pevný §3.2)
+
+- **Historical dating correction (Novotný p. 4):** Section 1.1.1 of the thesis mistakenly described Mixtures of Experts as *"modern deep learning alternatives"* relying on *"massive datasets and batch backpropagation."* Acknowledge this slip immediately: **classical MoE** dates to **Jacobs et al. (1991)** and **generative MoE / alternative MoE** to **Xu, Jordan & Hinton (1994)** (trained with EM), whereas **sparse neural MoE layers** are their modern deep-learning descendants.
+- **vs. Discriminative MoE (Jacobs et al. 1991):** Adds an explicit parametric gating network $w_c(\rho_t; \gamma)$ trained via EM/SGD; generally lacks closed-form single-pass conjugate Bayesian posteriors.
+- **vs. Generative MoE (Xu, Jordan & Hinton 1994), CWM (Gershenfeld et al. 1999), and GMAR (Kalliovirta et al. 2015):** All induce regressor-dependent weights via conditioning a joint mixture — typically on the **full** regressor space with batch EM/MLE. Mixture Ratio's distinct combination is: (1) **sparse component subspaces** joined via parameter-free affine-invariant complements $G_{t;c}$ (zero extra gating parameters), and (2) **single-pass approximate Bayesian recursive updating** via Kerridge projection with closed-form conjugate parameter uncertainty and $O(1)$ stream memory.
+- **vs. Probabilistic Circuits (Choi et al. 2020), Normalizing Flows (Papamakarios et al. 2021), and Neural AR (Uria et al. 2016):** Directly benchmarked in `scripts/run_reviewer_baselines.py` (`reports/results/reviewer_baselines.json`, `reports/reviewer_baselines_comparison.png`). See Section 5.4 of `reports/latex/mixture_ratio_technical_note.pdf` for the complete qualitative property matrix and quantitative online (1-pass) vs. offline (multi-epoch / batch EM) results.
+- **Relationship to N-to-1 RL (Straka #1, Novotný p. 4, Pevný §3.2):** Do *not* oversell Part I (low-D Bayesian online modeling) and Part II (high-D deep RL transfer) as one implemented unified agent. State honestly that they address distinct regimes of resource-constrained MDPs, and that integrating MR as an uncertainty-aware dynamics model inside $N$-to-1 policy selection is future work for low-dimensional / non-visual domains.
