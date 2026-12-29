@@ -385,6 +385,91 @@ class BatchGenerativeMoE:
         return nll, pred_means
 
 
+class WindowedGenerativeMoE:
+    """Strictly causal rolling-window multi-pass EM for Generative MoE / CWM / GMAR.
+
+    Maintains a FIFO buffer of the last ``window_size`` observations (O(W) memory)
+    and refits ``BatchGenerativeMoE`` every ``refit_every`` steps (strictly before
+    predicting subsequent observations). Before ``warmup_min`` samples arrive,
+    delegates causally to an internal ``OnlineGenerativeMoE``.
+    """
+
+    def __init__(
+        self,
+        n_regressors: int,
+        n_components: int = 2,
+        *,
+        window_size: int = 500,
+        refit_every: int = 500,
+        n_init: int = 3,
+        max_iter: int = 40,
+        ridge: float = 1e-3,
+        min_var: float = 1e-4,
+        seed: int = 0,
+    ) -> None:
+        self.n_regressors = int(n_regressors)
+        self.n_components = int(n_components)
+        self.window_size = int(window_size)
+        self.refit_every = int(refit_every)
+        self.n_init = int(n_init)
+        self.max_iter = int(max_iter)
+        self.ridge = float(ridge)
+        self.min_var = float(min_var)
+        self.seed = int(seed)
+        self.warmup_min = max(40, 10 * self.n_components)
+
+        self._fallback = OnlineGenerativeMoE(
+            n_regressors=self.n_regressors,
+            n_components=self.n_components,
+            ridge=self.ridge,
+            min_var=self.min_var,
+            seed=self.seed,
+        )
+        self._batch: BatchGenerativeMoE | None = None
+        self._refit_count = 0
+
+    @property
+    def n_parameters(self) -> int:
+        return self._fallback.n_parameters
+
+    def prequential_fit_predict(
+        self, X: NDArray[np.float64], y: NDArray[np.float64]
+    ) -> tuple[FloatArray, FloatArray]:
+        X_arr = np.asarray(X, dtype=np.float64)
+        y_arr = np.asarray(y, dtype=np.float64)
+        T = len(y_arr)
+        nll = np.empty(T, dtype=np.float64)
+        means = np.empty(T, dtype=np.float64)
+
+        for t in range(T):
+            # Predict strictly causally using model fit only on observations < t
+            if self._batch is None:
+                lp, mu = self._fallback.update(X_arr[t], float(y_arr[t]))
+                nll[t] = -lp
+                means[t] = mu
+            else:
+                nll_t, mu_t = self._batch.eval_nll_and_means(X_arr[t : t + 1], y_arr[t : t + 1])
+                nll[t] = float(nll_t[0])
+                means[t] = float(mu_t[0])
+
+            seen = t + 1
+            if seen == self.warmup_min or (seen > self.warmup_min and seen % self.refit_every == 0):
+                lo = max(0, seen - self.window_size)
+                bm = BatchGenerativeMoE(
+                    n_regressors=self.n_regressors,
+                    n_components=self.n_components,
+                    n_init=self.n_init,
+                    max_iter=self.max_iter,
+                    ridge=self.ridge,
+                    min_var=self.min_var,
+                    seed=self.seed + self._refit_count,
+                )
+                bm.fit(X_arr[lo:seen], y_arr[lo:seen])
+                self._batch = bm
+                self._refit_count += 1
+        return nll, means
+
+
 # ---------------------------------------------------------------------------
 # 3. Continuous Probabilistic Circuit / Gaussian SPN (Choi et al. 2020)
 # ---------------------------------------------------------------------------

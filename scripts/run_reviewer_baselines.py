@@ -1,35 +1,35 @@
-"""Benchmark Mixture Ratio against all opponent-requested model families.
+"""Comprehensive 3-regime benchmark comparing Mixture Ratio vs. all opponent-requested families.
 
-Covers:
-  - Generative MoE / CWM / GMAR (Xu, Jordan & Hinton 1994; Gershenfeld et al. 1999;
-    Kalliovirta et al. 2015) — both strict single-pass Online EM and multi-restart Batch EM.
-  - Discriminative MoE (Jacobs et al. 1991) — strict single-pass softmax-gated SGD/Adam.
-  - Continuous Probabilistic Circuit / Gaussian SPN (Choi et al. 2020) — Online EM.
-  - Conditional Normalizing Flow (Papamakarios et al. 2021 / Uria et al. 2016) —
-    Mixture-of-Logistics pushforward with exact log-Jacobian, both 1-pass online and
-    40-epoch offline Adam.
-  - Bayesian Linear AR and constant-weight GaussianStdMix.
+Regime A — Strict O(1)-Memory Single-Pass Online Streaming (apples-to-apples capacity):
+  - GMR_t_pair      : sparse 1-lag pairwise components ([[0,1],[0,2]] / [[0,1],[0,2],[0,3]])
+  - GMR_t_bigram    : intermediate 2-lag structure ([[0,1,2],[0,1,3]], real streams)
+  - GMR_t_full      : full-joint matched capacity ([[0,1,2]]*2 / [[0,1,2,3]]*3)
+  - GStdMix_pair    : sparse constant-weight Bayesian mixture
+  - GStdMix_full    : full-joint matched constant-weight control
+  - GenMoE_OnlineEM : Generative MoE / CWM / GMAR via Online EM (Cappé & Moulines 2009)
+  - DiscMoE_1pass   : Discriminative softmax-gated MoE (Jacobs et al. 1991)
+  - GaussianPC_Online : 2-layer Gaussian SPN / Probabilistic Circuit (Choi et al. 2020)
+  - CondFlow_1pass  : Conditional Mixture-of-Logistics Normalizing Flow (1-pass Adam)
+  - LinearAR        : Conjugate Bayesian Linear AR
 
-Datasets:
-  - Synthetic non-MR switching (10 MC runs, T=600): cont_rare_lag2, cont_tar_lag2.
-  - Real-world continuous streams (chronological, causal warmup, original units):
-      * UCI Household Electric Power Consumption (Ref. [18] Papamakarios et al. 2017)
-        if reachable within 15s timeout (else logged and skipped cleanly).
-      * UCI Beijing PM2.5 (ln(1+pm2.5), lag=3, T=5000).
-      * Monthly Sunspots (ln(1+x), lag=3, T=2817).
-      * WTI Crude Oil daily log-returns (lag=3, T=5000).
+Regime B — Pure Frozen Offline Train/Test Fairness (same 40% chronological test tail):
+  Evaluates BOTH small-data (N_train = 200) AND abundant-data (N_train = 60% prefix)
+  comparing 1-pass-trained & FROZEN GMR_t_full / GStdMix_full against multi-restart
+  Batch EM (GenMoE_BatchEM) and 40-epoch Adam (CondFlow_Offline).
+
+Regime C — Causal Buffered Multi-Pass EM (O(W) memory):
+  - GenMoE_WindowEM : rolling-window multi-pass Batch EM (W=500, refit every 500 steps).
 """
 
 from __future__ import annotations
 
-import csv
-import io
 import json
 import os
 import sys
 import time
 import urllib.request
 import zipfile
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 for _var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
@@ -49,10 +49,10 @@ from mr.reviewer_baselines import (
     ConditionalNormalizingFlow,
     OnlineGaussianPC,
     OnlineGenerativeMoE,
+    WindowedGenerativeMoE,
 )
 from mr.stats import block_bootstrap_ci, diebold_mariano_test, holm_bonferroni, paired_test
 
-# Reuse exact dataset generators/loaders from existing benchmark scripts
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
@@ -84,20 +84,16 @@ def _standardize_causal(
 
 
 def _try_load_uci_power(max_len: int = 5000, lag: int = 3) -> tuple[np.ndarray, np.ndarray] | None:
-    """Attempt cached download of UCI Household Electric Power Consumption (Ref. [18])."""
     zip_path = DATA_RAW_DIR / "household_power_consumption.zip"
     url = "https://archive.ics.uci.edu/ml/machine-learning-databases/00235/household_power_consumption.zip"
     if not zip_path.exists():
         DATA_RAW_DIR.mkdir(parents=True, exist_ok=True)
         try:
-            print(f"[uci_power] Attempting download (15s timeout): {url}", flush=True)
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
             with urllib.request.urlopen(req, timeout=15) as resp:
-                data = resp.read()
-            zip_path.write_bytes(data)
-            print(f"[uci_power] Cached {len(data):,} bytes to {zip_path}", flush=True)
+                zip_path.write_bytes(resp.read())
         except Exception as exc:
-            print(f"[uci_power] Download unavailable ({exc}); skipping cleanly.", flush=True)
+            print(f"[uci_power] Download unavailable ({exc}); skipping.", flush=True)
             return None
 
     vals: list[float] = []
@@ -123,42 +119,69 @@ def _try_load_uci_power(max_len: int = 5000, lag: int = 3) -> tuple[np.ndarray, 
                     except ValueError:
                         continue
     if len(vals) < 1000:
-        print(f"[uci_power] Only {len(vals)} valid rows; skipping.", flush=True)
         return None
     arr = np.array(vals, dtype=np.float64)
     X = np.column_stack([arr[lag - 1 - k : len(arr) - 1 - k] for k in range(lag)])
     return X, arr[lag:]
 
 
-def _run_online_models(
+def _eval_frozen_bayesian(model: GaussianMixtureRatio | GaussianStandardMixture, X_te: np.ndarray, y_te: np.ndarray) -> np.ndarray:
+    nll = np.empty(len(y_te), dtype=np.float64)
+    for t in range(len(y_te)):
+        nll[t] = -float(model.log_pdf(X_te[t], float(y_te[t])))
+    return nll
+
+
+def _run_online_suite_single(
     X: np.ndarray,
     y: np.ndarray,
-    connections: list[list[int]],
+    pair_conns: list[list[int]],
+    full_conns: list[list[int]],
     *,
+    bigram_conns: list[list[int]] | None = None,
+    include_window_em: bool = False,
     sd_y: float = 1.0,
     seed: int = 0,
 ) -> dict[str, dict[str, object]]:
-    """Run all 7 strictly single-pass online models on (X, y)."""
     d = X.shape[1]
-    n_comp = len(connections)
+    n_comp = len(full_conns)
+    jitter = 0.5 if n_comp == 2 else 0.7
     log_sd = float(np.log(max(sd_y, 1e-12)))
 
-    builders = {
-        "GMR_t": lambda: GaussianMixtureRatio(
+    builders: dict[str, object] = {
+        "GMR_t_pair": lambda: GaussianMixtureRatio(
             n_regressors=d,
-            connections=connections,
+            connections=pair_conns,
             complement_mode="empirical_marginal",
             q_family="student_t",
             init_nu=6.0,
             init_scale=1.0,
             init_v_scale=1.0,
         ),
-        "GStdMix": lambda: GaussianStandardMixture(
+        "GMR_t_full": lambda: GaussianMixtureRatio(
             n_regressors=d,
-            connections=connections,
+            connections=full_conns,
+            complement_mode="empirical_marginal",
+            q_family="student_t",
             init_nu=6.0,
             init_scale=1.0,
             init_v_scale=1.0,
+            init_jitter=jitter,
+        ),
+        "GStdMix_pair": lambda: GaussianStandardMixture(
+            n_regressors=d,
+            connections=pair_conns,
+            init_nu=6.0,
+            init_scale=1.0,
+            init_v_scale=1.0,
+        ),
+        "GStdMix_full": lambda: GaussianStandardMixture(
+            n_regressors=d,
+            connections=full_conns,
+            init_nu=6.0,
+            init_scale=1.0,
+            init_v_scale=1.0,
+            init_jitter=jitter,
         ),
         "GenMoE_OnlineEM": lambda: OnlineGenerativeMoE(
             n_regressors=d,
@@ -171,7 +194,7 @@ def _run_online_models(
         ),
         "DiscMoE_1pass": lambda: ContinuousOnlineMoE(
             n_regressors=d,
-            connections=connections,
+            connections=pair_conns,
             lr=0.02,
             init_scale=1.0,
             seed=seed,
@@ -199,10 +222,32 @@ def _run_online_models(
             init_v_scale=1.0,
         ),
     }
+    if bigram_conns is not None:
+        builders["GMR_t_bigram"] = lambda: GaussianMixtureRatio(
+            n_regressors=d,
+            connections=bigram_conns,
+            complement_mode="empirical_marginal",
+            q_family="student_t",
+            init_nu=6.0,
+            init_scale=1.0,
+            init_v_scale=1.0,
+        )
+    if include_window_em:
+        builders["GenMoE_WindowEM"] = lambda: WindowedGenerativeMoE(
+            n_regressors=d,
+            n_components=n_comp,
+            window_size=500,
+            refit_every=500,
+            n_init=3,
+            max_iter=40,
+            ridge=1e-3,
+            min_var=1e-4,
+            seed=seed,
+        )
 
     out: dict[str, dict[str, object]] = {}
     for name, fn in builders.items():
-        m = fn()
+        m = fn()  # type: ignore[operator]
         t0 = time.perf_counter()
         nll_std, _means = m.prequential_fit_predict(X, y)
         elapsed = time.perf_counter() - t0
@@ -220,187 +265,210 @@ def _run_online_models(
 
 
 # ---------------------------------------------------------------------------
-# Synthetic Non-MR Switching (10 MC runs, T=600)
+# Worker Functions (ProcessPoolExecutor-friendly)
 # ---------------------------------------------------------------------------
 
 
-def _run_synthetic_suite(n_mc: int = 10, t_steps: int = 600) -> dict[str, object]:
-    cases = [
-        ("cont_rare_lag2", lambda s: _gen_cont_rare_override(t_steps, 2, s), [[0, 1], [0, 2]]),
-        ("cont_tar_lag2", lambda s: _gen_cont_tar(t_steps, s), [[0, 1], [0, 2]]),
-    ]
-    results: dict[str, object] = {}
-    for cname, gen, conns in cases:
-        print(f"\n[synthetic] {cname} ({n_mc} MC, T={t_steps}) ...", flush=True)
-        per_model_200: dict[str, list[float]] = {}
-        per_model_T: dict[str, list[float]] = {}
-        per_model_ms: dict[str, list[float]] = {}
-        per_model_params: dict[str, int] = {}
-        per_model_nc: dict[str, int] = {}
-        per_model_damp: dict[str, list[float]] = {}
-        curves: dict[str, list[np.ndarray]] = {}
-
-        for seed in range(n_mc):
-            X, y = gen(100 + seed)
-            res = _run_online_models(X, y, conns, sd_y=1.0, seed=seed)
-            for mname, info in res.items():
-                seq = info["nll_seq"]
-                assert isinstance(seq, np.ndarray)
-                per_model_200.setdefault(mname, []).append(float(np.mean(seq[:200])))
-                per_model_T.setdefault(mname, []).append(float(np.mean(seq)))
-                per_model_ms.setdefault(mname, []).append(float(info["ms_per_step"]))
-                per_model_params[mname] = int(info["n_params"])
-                per_model_nc[mname] = per_model_nc.get(mname, 0) + int(info["nonconv"])
-                per_model_damp.setdefault(mname, []).append(float(info["damped_frac"]))
-                curves.setdefault(mname, []).append(np.cumsum(seq))
-
-        ref_T = np.array(per_model_T["GMR_t"], dtype=np.float64)
-        others = [k for k in per_model_T if k != "GMR_t"]
-        raw_ps = []
-        tests: dict[str, dict[str, float]] = {}
-        for k in others:
-            pt = paired_test(ref_T, np.array(per_model_T[k], dtype=np.float64))
-            tests[k] = {
-                "diff_mean": float(pt["mean_diff"]),
-                "win_rate": float(pt["win_rate_a"]),
-                "p_value": float(pt["wilcoxon_p"]),
-            }
-            raw_ps.append(float(pt["wilcoxon_p"]))
-        for k, ap in zip(others, holm_bonferroni(raw_ps)):
-            tests[k]["p_holm"] = float(ap)
-
-        summary = {}
-        for mname in per_model_T:
-            mean_curve = np.mean(np.stack(curves[mname], axis=0), axis=0)
-            # Downsample curve to 60 points for compact JSON
-            idx = np.linspace(0, len(mean_curve) - 1, 60, dtype=int)
-            summary[mname] = {
-                "nll_200": float(np.mean(per_model_200[mname])),
-                "nll_T": float(np.mean(per_model_T[mname])),
-                "nll_T_std": float(np.std(per_model_T[mname])),
-                "ms_per_step": float(np.mean(per_model_ms[mname])),
-                "n_params": per_model_params[mname],
-                "nonconv": per_model_nc[mname],
-                "damped_frac": float(np.mean(per_model_damp[mname])),
-                "cum_curve": [float(mean_curve[i]) for i in idx],
-                "curve_t": [int(i + 1) for i in idx],
-            }
-            t_info = tests.get(mname, {})
-            p_str = f" | win={t_info['win_rate']:.0%} p_holm={t_info['p_holm']:.2e}" if t_info else ""
-            print(
-                f"  {mname:18s} | @200={summary[mname]['nll_200']:.3f} | @T={summary[mname]['nll_T']:.3f}"
-                f" | {summary[mname]['ms_per_step']:.2f}ms/st | p={summary[mname]['n_params']}{p_str}",
-                flush=True,
-            )
-        results[cname] = {"models": summary, "paired_vs_GMR_t": tests}
-    return results
+def _synthetic_seed_worker(args: tuple[str, int, int]) -> tuple[str, int, dict[str, dict[str, object]]]:
+    cname, seed, t_steps = args
+    if cname == "cont_rare_lag2":
+        X, y = _gen_cont_rare_override(t_steps, 2, 100 + seed)
+    else:
+        X, y = _gen_cont_tar(t_steps, 100 + seed)
+    pair_conns = [[0, 1], [0, 2]]
+    full_conns = [[0, 1, 2], [0, 1, 2]]
+    res = _run_online_suite_single(X, y, pair_conns, full_conns, sd_y=1.0, seed=seed)
+    compact: dict[str, dict[str, object]] = {}
+    for mn, info in res.items():
+        seq = info["nll_seq"]
+        assert isinstance(seq, np.ndarray)
+        compact[mn] = {
+            "nll_200": float(np.mean(seq[:200])),
+            "nll_T": float(np.mean(seq)),
+            "ms_per_step": float(info["ms_per_step"]),
+            "n_params": int(info["n_params"]),
+            "nonconv": int(info["nonconv"]),
+            "damped_frac": float(info["damped_frac"]),
+            "cum_curve": np.cumsum(seq).tolist(),
+        }
+    return cname, seed, compact
 
 
-# ---------------------------------------------------------------------------
-# Real-World Streams (Online 1-pass + Offline 60/40 Tail Comparison)
-# ---------------------------------------------------------------------------
-
-
-def _run_real_stream(
-    name: str,
-    X_raw: np.ndarray,
-    y_raw: np.ndarray,
-    connections: list[list[int]],
-    *,
-    warmup: int = 200,
-    train_frac: float = 0.6,
-) -> dict[str, object]:
+def _real_stream_worker(args: tuple[str, np.ndarray, np.ndarray, int]) -> tuple[str, dict[str, object]]:
+    name, X_raw, y_raw, warmup = args
     T = len(y_raw)
-    split = int(T * train_frac)
+    split = int(T * 0.6)
     X, y, sd_y = _standardize_causal(X_raw, y_raw, warmup=warmup)
     log_sd = float(np.log(max(sd_y, 1e-12)))
-    print(f"\n[real] {name} (T={T}, warmup={warmup}, 60/40 split={split}, sd_y={sd_y:.4f}) ...", flush=True)
 
-    # 1. Strictly single-pass online models
-    on_res = _run_online_models(X, y, connections, sd_y=sd_y, seed=0)
+    pair_conns = [[0, 1], [0, 2], [0, 3]]
+    bigram_conns = [[0, 1, 2], [0, 1, 3]]
+    full_conns = [[0, 1, 2, 3], [0, 1, 2, 3], [0, 1, 2, 3]]
+
+    # Regimes A + C: strictly single-pass online + causal rolling-window EM
+    on_res = _run_online_suite_single(
+        X,
+        y,
+        pair_conns,
+        full_conns,
+        bigram_conns=bigram_conns,
+        include_window_em=True,
+        sd_y=sd_y,
+        seed=0,
+    )
     nll_map: dict[str, np.ndarray] = {k: v["nll_seq"] for k, v in on_res.items()}  # type: ignore[misc]
 
-    # 2. Offline multi-epoch / multi-restart EM models trained on [0:split], evaluated on [split:T]
-    X_tr, y_tr = X[:split], y[:split]
+    # Regime B: Pure frozen offline fairness at BOTH N_train = 200 AND N_train = 60% (split)
     X_te, y_te = X[split:], y[split:]
+    offline_regimes: dict[str, dict[str, object]] = {}
+    offline_nll_seqs: dict[str, dict[str, np.ndarray]] = {}
 
-    off_res: dict[str, dict[str, object]] = {}
-    t0 = time.perf_counter()
-    bm = BatchGenerativeMoE(
-        n_regressors=X.shape[1],
-        n_components=len(connections),
-        n_init=5,
-        max_iter=60,
-        ridge=1e-3,
-        seed=0,
-    ).fit(X_tr, y_tr)
-    bm_train_s = time.perf_counter() - t0
-    bm_nll_te, _ = bm.eval_nll_and_means(X_te, y_te)
-    bm_nll_te_orig = bm_nll_te + log_sd
-    off_res["GenMoE_BatchEM"] = {
-        "test_nll": float(np.mean(bm_nll_te_orig)),
-        "train_s": float(bm_train_s),
-        "n_params": int(bm.n_parameters),
-        "passes": 5,  # 5 restarts
-    }
+    for tag, n_tr in [("small_200", 200), ("full_60pct", split)]:
+        X_tr, y_tr = X[:n_tr], y[:n_tr]
+        reg_out: dict[str, object] = {}
+        reg_seqs: dict[str, np.ndarray] = {}
 
-    t0 = time.perf_counter()
-    cf = ConditionalNormalizingFlow(
-        n_regressors=X.shape[1],
-        hidden=32,
-        n_mix=8,
-        lr=0.01,
-        weight_decay=1e-4,
-        seed=0,
-    ).fit_offline(X_tr, y_tr, epochs=40, batch_size=64, lr=0.01)
-    cf_train_s = time.perf_counter() - t0
-    cf_nll_te, _ = cf.eval_nll_and_means(X_te, y_te)
-    cf_nll_te_orig = cf_nll_te + log_sd
-    off_res["CondFlow_Offline"] = {
-        "test_nll": float(np.mean(cf_nll_te_orig)),
-        "train_s": float(cf_train_s),
-        "n_params": int(cf.n_parameters),
-        "passes": 40,
-    }
+        # 1. GMR_t_full (1 single pass on [0:n_tr], then FROZEN on tail40)
+        t0 = time.perf_counter()
+        gmr_f = GaussianMixtureRatio(
+            n_regressors=3,
+            connections=full_conns,
+            complement_mode="empirical_marginal",
+            q_family="student_t",
+            init_nu=6.0,
+            init_scale=1.0,
+            init_v_scale=1.0,
+            init_jitter=0.7,
+        )
+        gmr_f.prequential_fit_predict(X_tr, y_tr)
+        tr_s = time.perf_counter() - t0
+        nll_te = _eval_frozen_bayesian(gmr_f, X_te, y_te) + log_sd
+        reg_seqs["GMR_t_full_frozen"] = nll_te
+        reg_out["GMR_t_full_frozen"] = {
+            "test_nll": float(np.mean(nll_te)),
+            "train_s": float(tr_s),
+            "n_params": int(gmr_f.n_parameters),
+            "passes": 1,
+            "nonconv": int(gmr_f.nonconverged_count),
+        }
 
-    # 3. DM-HAC + block bootstrap + Holm-Bonferroni vs GMR_t (post-warmup online)
-    ref_loss = nll_map["GMR_t"][warmup:]
-    others = [k for k in nll_map if k != "GMR_t"]
+        # 2. GStdMix_full (1 single pass on [0:n_tr], then FROZEN on tail40)
+        t0 = time.perf_counter()
+        gsm_f = GaussianStandardMixture(
+            n_regressors=3,
+            connections=full_conns,
+            init_nu=6.0,
+            init_scale=1.0,
+            init_v_scale=1.0,
+            init_jitter=0.7,
+        )
+        gsm_f.prequential_fit_predict(X_tr, y_tr)
+        tr_s = time.perf_counter() - t0
+        nll_te = _eval_frozen_bayesian(gsm_f, X_te, y_te) + log_sd
+        reg_seqs["GStdMix_full_frozen"] = nll_te
+        reg_out["GStdMix_full_frozen"] = {
+            "test_nll": float(np.mean(nll_te)),
+            "train_s": float(tr_s),
+            "n_params": int(gsm_f.n_parameters),
+            "passes": 1,
+            "nonconv": int(gsm_f.nonconverged_count),
+        }
+
+        # 3. GenMoE_BatchEM (5-restart multi-pass Batch EM on [0:n_tr])
+        t0 = time.perf_counter()
+        bm = BatchGenerativeMoE(
+            n_regressors=3,
+            n_components=3,
+            n_init=5,
+            max_iter=60,
+            ridge=1e-3,
+            min_var=1e-4,
+            seed=0,
+        ).fit(X_tr, y_tr)
+        tr_s = time.perf_counter() - t0
+        nll_te, _ = bm.eval_nll_and_means(X_te, y_te)
+        nll_te = nll_te + log_sd
+        reg_seqs["GenMoE_BatchEM"] = nll_te
+        reg_out["GenMoE_BatchEM"] = {
+            "test_nll": float(np.mean(nll_te)),
+            "train_s": float(tr_s),
+            "n_params": int(bm.n_parameters),
+            "passes": 5,
+        }
+
+        # 4. CondFlow_Offline (40-epoch Adam on [0:n_tr])
+        t0 = time.perf_counter()
+        cf = ConditionalNormalizingFlow(
+            n_regressors=3,
+            hidden=32,
+            n_mix=8,
+            lr=0.01,
+            weight_decay=1e-4,
+            seed=0,
+        ).fit_offline(X_tr, y_tr, epochs=40, batch_size=min(64, n_tr), lr=0.01)
+        tr_s = time.perf_counter() - t0
+        nll_te, _ = cf.eval_nll_and_means(X_te, y_te)
+        nll_te = nll_te + log_sd
+        reg_seqs["CondFlow_Offline"] = nll_te
+        reg_out["CondFlow_Offline"] = {
+            "test_nll": float(np.mean(nll_te)),
+            "train_s": float(tr_s),
+            "n_params": int(cf.n_parameters),
+            "passes": 40,
+        }
+
+        # DM-HAC + Holm vs GMR_t_full_frozen on tail40
+        ref_f = reg_seqs["GMR_t_full_frozen"]
+        others_f = [k for k in reg_seqs if k != "GMR_t_full_frozen"]
+        dm_f: dict[str, dict[str, float]] = {}
+        raw_ps = []
+        for k in others_f:
+            dm = diebold_mariano_test(ref_f, reg_seqs[k])
+            dm_f[k] = {kk: float(vv) for kk, vv in dm.items()}
+            raw_ps.append(float(dm["p_value"]))
+        for k, ap in zip(others_f, holm_bonferroni(raw_ps)):
+            dm_f[k]["p_holm"] = float(ap)
+
+        offline_regimes[tag] = {"n_train": n_tr, "models": reg_out, "dm_vs_GMR_t_full_frozen": dm_f}
+        offline_nll_seqs[tag] = reg_seqs
+
+    # DM-HAC online post-warmup: compare GMR_t_full vs every other online/window model
+    ref_on = nll_map["GMR_t_full"][warmup:]
+    others_on = [k for k in nll_map if k != "GMR_t_full"]
+    dm_on: dict[str, dict[str, float]] = {}
     raw_ps = []
-    dm_tests: dict[str, dict[str, float]] = {}
-    for k in others:
-        dm = diebold_mariano_test(ref_loss, nll_map[k][warmup:])
-        diff = ref_loss - nll_map[k][warmup:]
-        _m, lo, hi = block_bootstrap_ci(diff, n_boot=1000, seed=0)
+    for k in others_on:
+        dm = diebold_mariano_test(ref_on, nll_map[k][warmup:])
+        diff = ref_on - nll_map[k][warmup:]
+        _m, lo, hi = block_bootstrap_ci(diff, n_boot=800, seed=0)
         dm["ci_low"] = float(lo)
         dm["ci_high"] = float(hi)
-        dm_tests[k] = {kk: float(vv) for kk, vv in dm.items()}
+        dm_on[k] = {kk: float(vv) for kk, vv in dm.items()}
         raw_ps.append(float(dm["p_value"]))
-    for k, ap in zip(others, holm_bonferroni(raw_ps)):
-        dm_tests[k]["p_holm"] = float(ap)
+    for k, ap in zip(others_on, holm_bonferroni(raw_ps)):
+        dm_on[k]["p_holm"] = float(ap)
 
-    # Also DM-HAC on the exact 40% test tail: 1-pass GMR_t vs offline models
-    tail_ref = nll_map["GMR_t"][split:]
-    tail_map = {"GenMoE_BatchEM": bm_nll_te_orig, "CondFlow_Offline": cf_nll_te_orig}
-    tail_tests: dict[str, dict[str, float]] = {}
-    tail_raw_ps = []
-    for k, tl in tail_map.items():
-        dm = diebold_mariano_test(tail_ref, tl)
-        tail_tests[k] = {kk: float(vv) for kk, vv in dm.items()}
-        tail_raw_ps.append(float(dm["p_value"]))
-    for k, ap in zip(list(tail_map.keys()), holm_bonferroni(tail_raw_ps)):
-        tail_tests[k]["p_holm"] = float(ap)
+    # DM-HAC on tail40: streaming GMR_t_full vs offline 60% Batch EM & Offline Flow
+    ref_tail = nll_map["GMR_t_full"][split:]
+    tail_vs_off: dict[str, dict[str, float]] = {}
+    raw_ps = []
+    off_keys = ["GenMoE_BatchEM", "CondFlow_Offline", "GMR_t_full_frozen"]
+    for k in off_keys:
+        dm = diebold_mariano_test(ref_tail, offline_nll_seqs["full_60pct"][k])
+        tail_vs_off[k] = {kk: float(vv) for kk, vv in dm.items()}
+        raw_ps.append(float(dm["p_value"]))
+    for k, ap in zip(off_keys, holm_bonferroni(raw_ps)):
+        tail_vs_off[k]["p_holm"] = float(ap)
 
     # Summarize compact JSON
-    models_out = {}
+    models_out: dict[str, dict[str, object]] = {}
     for mname, info in on_res.items():
         seq = info["nll_seq"]
         assert isinstance(seq, np.ndarray)
         running = np.cumsum(seq[warmup:]) / np.arange(1, len(seq[warmup:]) + 1)
-        idx = np.linspace(0, len(running) - 1, 80, dtype=int)
+        idx = np.linspace(0, len(running) - 1, 60, dtype=int)
         models_out[mname] = {
             "nll_200": float(np.mean(seq[:200])),
-            "nll_500": float(np.mean(seq[warmup : min(T, warmup + 300)])),
             "nll_T": float(np.mean(seq[warmup:])),
             "nll_tail40": float(np.mean(seq[split:])),
             "ms_per_step": float(info["ms_per_step"]),
@@ -412,30 +480,15 @@ def _run_real_stream(
             "running_nll": [float(running[i]) for i in idx],
             "curve_t": [int(warmup + i + 1) for i in idx],
         }
-        t_info = dm_tests.get(mname, {})
-        p_str = f" | DM_p_holm={t_info['p_holm']:.2e}" if t_info else ""
-        print(
-            f"  [1-pass] {mname:18s} | @200={models_out[mname]['nll_200']:.3f} | @T={models_out[mname]['nll_T']:.3f}"
-            f" | tail40={models_out[mname]['nll_tail40']:.3f} | {models_out[mname]['ms_per_step']:.2f}ms/st"
-            f" | p={models_out[mname]['n_params']}{p_str}",
-            flush=True,
-        )
-    for mname, info in off_res.items():
-        tt = tail_tests[mname]
-        print(
-            f"  [offline] {mname:17s} | tail40={info['test_nll']:.3f} | train={info['train_s']:.2f}s"
-            f" | p={info['n_params']} | vs GMR_t tail40 DM_p_holm={tt['p_holm']:.2e}",
-            flush=True,
-        )
 
-    return {
+    return name, {
         "T": T,
         "warmup": warmup,
         "split": split,
         "online_models": models_out,
-        "offline_models": off_res,
-        "dm_hac_vs_GMR_t": dm_tests,
-        "tail40_dm_vs_GMR_t": tail_tests,
+        "offline_regimes": offline_regimes,
+        "dm_hac_online_vs_GMR_t_full": dm_on,
+        "dm_hac_tail40_streaming_vs_offline60": tail_vs_off,
     }
 
 
@@ -447,123 +500,138 @@ def _run_real_stream(
 def _plot_results(data: dict[str, object], out_path: Path) -> None:
     syn = data["synthetic"]
     real = data["real"]
-    real_names = list(real.keys())
 
-    model_order = [
-        "GMR_t",
-        "GStdMix",
-        "GenMoE_OnlineEM",
-        "DiscMoE_1pass",
-        "GaussianPC_Online",
-        "CondFlow_1pass",
-        "LinearAR",
-    ]
-    colors = {
-        "GMR_t": "#1f4e79",
-        "GStdMix": "#5b9bd5",
-        "GenMoE_OnlineEM": "#2e8b57",
-        "DiscMoE_1pass": "#ed7d31",
-        "GaussianPC_Online": "#8e44ad",
-        "CondFlow_1pass": "#c0392b",
-        "LinearAR": "#7f8c8d",
-    }
-    labels = {
-        "GMR_t": "GMR_t (ours)",
-        "GStdMix": "GStdMix",
-        "GenMoE_OnlineEM": "GenMoE/CWM (Online EM)",
-        "DiscMoE_1pass": "Disc. MoE (1-pass)",
-        "GaussianPC_Online": "Gaussian PC (Online)",
-        "CondFlow_1pass": "Cond. Flow (1-pass)",
-        "LinearAR": "Linear AR",
-    }
-
-    fig, axes = plt.subplots(2, 3, figsize=(15.5, 8.6))
+    fig, axes = plt.subplots(2, 3, figsize=(16.0, 9.0))
     fig.suptitle(
-        "Mixture Ratio vs. Reviewer-Requested Model Families (Strictly Causal Single-Pass & Offline 60/40 Tail)",
-        fontsize=12.5,
+        "Comprehensive 3-Regime Comparison: Strict 1-Pass Streaming, Causal Windowed EM, and Pure Offline Frozen Splits",
+        fontsize=12.2,
         fontweight="bold",
-        y=0.98,
+        y=0.985,
     )
 
-    # Panel (0,0): Synthetic cont_rare_lag2 cumulative NLL
+    # Panel (0,0): Synthetic cont_rare_lag2 & cont_tar_lag2 grouped bars (@600, 10 MC)
     ax = axes[0, 0]
-    m_rare = syn["cont_rare_lag2"]["models"]
-    for mn in model_order:
-        ax.plot(m_rare[mn]["curve_t"], m_rare[mn]["cum_curve"], label=labels[mn], color=colors[mn], lw=1.7)
-    ax.set_title("Synthetic: cont_rare_lag2 (10 MC)")
-    ax.set_xlabel("Step t")
-    ax.set_ylabel("Cumulative NLL (nats)")
-    ax.grid(alpha=0.25)
-
-    # Panel (0,1): Synthetic cont_tar_lag2 cumulative NLL
-    ax = axes[0, 1]
-    m_tar = syn["cont_tar_lag2"]["models"]
-    for mn in model_order:
-        ax.plot(m_tar[mn]["curve_t"], m_tar[mn]["cum_curve"], label=labels[mn], color=colors[mn], lw=1.7)
-    ax.set_title("Synthetic: cont_tar_lag2 (10 MC)")
-    ax.set_xlabel("Step t")
-    ax.set_ylabel("Cumulative NLL (nats)")
-    ax.grid(alpha=0.25)
-
-    # Panel (0,2): Runtime (ms/step) bar chart averaged across real streams
-    ax = axes[0, 2]
-    avg_ms = [
-        float(np.mean([real[rn]["online_models"][mn]["ms_per_step"] for rn in real_names]))
-        for mn in model_order
+    syn_models = [
+        ("GMR_t_pair", "GMR\n(pair)", "#2b6cb0"),
+        ("GMR_t_full", "GMR\n(full)", "#10375c"),
+        ("GStdMix_full", "StdMix\n(full)", "#63b3ed"),
+        ("GenMoE_OnlineEM", "GenMoE\n(O-EM)", "#2e8b57"),
+        ("DiscMoE_1pass", "DiscMoE\n(1p)", "#ed7d31"),
+        ("GaussianPC_Online", "PC\n(O-EM)", "#8e44ad"),
+        ("CondFlow_1pass", "Flow\n(1p)", "#c0392b"),
     ]
-    bars = ax.barh(
-        [labels[mn] for mn in model_order][::-1],
-        avg_ms[::-1],
-        color=[colors[mn] for mn in model_order][::-1],
-    )
-    ax.set_xscale("log")
-    ax.set_xlabel("Single-core latency (ms / step, log scale)")
-    ax.set_title("Online Update Latency (CPU)")
-    ax.grid(axis="x", alpha=0.25)
-    for b, val in zip(bars, avg_ms[::-1]):
-        ax.text(val * 1.08, b.get_y() + b.get_height() / 2, f"{val:.2f}", va="center", fontsize=8)
+    x = np.arange(len(syn_models))
+    w = 0.37
+    rare_vals = [syn["cont_rare_lag2"]["models"][k]["nll_T"] for k, _, _ in syn_models]
+    tar_vals = [syn["cont_tar_lag2"]["models"][k]["nll_T"] for k, _, _ in syn_models]
+    ax.bar(x - w / 2, rare_vals, width=w, color="#1f4e79", label="cont_rare_lag2")
+    ax.bar(x + w / 2, tar_vals, width=w, color="#ed7d31", label="cont_tar_lag2")
+    ax.set_xticks(x)
+    ax.set_xticklabels([lbl for _, lbl, _ in syn_models], fontsize=7.2)
+    ax.set_ylabel("Mean NLL @T=600 (10 MC, lower = better)")
+    ax.set_title("Regime A (Synthetic): Sparse vs. Matched Capacity")
+    ax.set_ylim(0.75, max(max(rare_vals), max(tar_vals)) + 0.14)
+    ax.legend(fontsize=8, frameon=False)
+    ax.grid(axis="y", alpha=0.25)
 
-    # Bottom row: up to 3 real streams — 40% test tail comparison (1-pass vs offline!)
-    plot_reals = real_names[:3]
-    for j, rn in enumerate(plot_reals):
-        ax = axes[1, j]
-        rinfo = real[rn]
-        bar_names = ["GMR_t", "GStdMix", "GenMoE_OnlineEM", "DiscMoE_1pass", "GaussianPC_Online", "CondFlow_1pass", "GenMoE_BatchEM", "CondFlow_Offline"]
-        bar_labels = ["GMR_t\n(1p)", "StdMix\n(1p)", "GenMoE\n(O-EM)", "DiscMoE\n(1p)", "PC\n(O-EM)", "Flow\n(1p)", "GenMoE\n(EM)*", "Flow\n(40e)*"]
-        bar_vals = []
-        bar_cols = []
-        for bn in bar_names:
-            if bn in rinfo["online_models"]:
-                bar_vals.append(rinfo["online_models"][bn]["nll_tail40"])
-                bar_cols.append(colors[bn])
+    # Panel (0,1): Regime B Small-Data Offline (N_train=200 -> frozen on tail40)
+    ax = axes[0, 1]
+    real_keys = [k for k in ["uci_power_lag3", "pm25_cont_lag3", "sunspots_lag3"] if k in real]
+    off_keys = [
+        ("GMR_t_full_frozen", "GMR_t full (1p frozen)", "#10375c"),
+        ("GStdMix_full_frozen", "StdMix full (1p frozen)", "#63b3ed"),
+        ("GenMoE_BatchEM", "GenMoE (Batch EM)", "#2e8b57"),
+        ("CondFlow_Offline", "CondFlow (40 ep)", "#c0392b"),
+    ]
+    rx = np.arange(len(real_keys))
+    bw = 0.19
+    for idx_m, (mk, mlbl, mcol) in enumerate(off_keys):
+        vals = [real[rk]["offline_regimes"]["small_200"]["models"][mk]["test_nll"] for rk in real_keys]
+        # Clip crazy flow overfitting bar cleanly for readable display while annotating true value
+        disp = [min(v, 2.8) for v in vals]
+        bars = ax.bar(rx + (idx_m - 1.5) * bw, disp, width=bw, color=mcol, label=mlbl)
+        for b, v in zip(bars, vals):
+            if v > 2.8:
+                ax.text(b.get_x() + b.get_width() / 2, 2.72, f"{v:.1f}↑", ha="center", va="top", fontsize=6.5, color="white", fontweight="bold")
+    ax.set_xticks(rx)
+    ax.set_xticklabels([rk.replace("_lag3", "").replace("_cont", "") for rk in real_keys], fontsize=8.5)
+    ax.set_ylabel("Frozen 40% Test-Tail NLL (lower = better)")
+    ax.set_title("Regime B (Small-Data Offline: N_train = 200)")
+    ax.legend(fontsize=7.2, frameon=False, loc="upper right")
+    ax.grid(axis="y", alpha=0.25)
+
+    # Panel (0,2): Regime B Abundant-Data (60% train -> frozen tail40) vs Streaming GMR
+    ax = axes[0, 2]
+    ab_keys = [
+        ("GMR_t_full_stream", "GMR_t full (1p stream)", "#10375c"),
+        ("GMR_t_full_frozen", "GMR_t full (1p frozen)", "#2b6cb0"),
+        ("GStdMix_full_frozen", "StdMix full (1p frozen)", "#63b3ed"),
+        ("GenMoE_BatchEM", "GenMoE (Batch EM 60%)", "#2e8b57"),
+        ("CondFlow_Offline", "CondFlow (40 ep 60%)", "#c0392b"),
+    ]
+    bw2 = 0.16
+    for idx_m, (mk, mlbl, mcol) in enumerate(ab_keys):
+        vals = []
+        for rk in real_keys:
+            if mk == "GMR_t_full_stream":
+                vals.append(real[rk]["online_models"]["GMR_t_full"]["nll_tail40"])
             else:
-                bar_vals.append(rinfo["offline_models"][bn]["test_nll"])
-                bar_cols.append("#2c3e50" if "Batch" in bn else "#7b241c")
-        x = np.arange(len(bar_names))
-        ax.bar(x, bar_vals, color=bar_cols, edgecolor="white", linewidth=0.6)
-        ax.set_xticks(x)
-        ax.set_xticklabels(bar_labels, fontsize=6.5)
-        ax.set_ylabel("Mean NLL on 40% test tail (lower = better)")
-        ax.set_title(f"{rn} (T={rinfo['T']})")
-        # Tighten y-limits safely for readability (including negative log-ret NLL like WTI)
-        lo, hi = min(bar_vals), max(bar_vals)
+                vals.append(real[rk]["offline_regimes"]["full_60pct"]["models"][mk]["test_nll"])
+        ax.bar(rx + (idx_m - 2.0) * bw2, vals, width=bw2, color=mcol, label=mlbl)
+    ax.set_xticks(rx)
+    ax.set_xticklabels([rk.replace("_lag3", "").replace("_cont", "") for rk in real_keys], fontsize=8.5)
+    ax.set_ylabel("40% Test-Tail NLL (lower = better)")
+    ax.set_title("Regime B (Abundant-Data: N_train = 60%)")
+    ax.legend(fontsize=6.9, frameon=True, facecolor="white", framealpha=0.9, loc="lower right")
+    ax.grid(axis="y", alpha=0.25)
+
+    # Bottom row: Per-dataset full comparison across Regimes A, C, and B (60%) on tail40
+    bar_spec = [
+        ("GMR_t_pair", "GMR\npair", "#4a90d9", "on"),
+        ("GMR_t_full", "GMR\nfull", "#10375c", "on"),
+        ("GStdMix_full", "StdMix\nfull", "#7fb3d5", "on"),
+        ("GenMoE_OnlineEM", "GenMoE\nO-EM", "#2e8b57", "on"),
+        ("GenMoE_WindowEM", "GenMoE\nWinEM", "#196f3d", "on"),
+        ("DiscMoE_1pass", "Disc\nMoE", "#ed7d31", "on"),
+        ("CondFlow_1pass", "Flow\n1-pass", "#e74c3c", "on"),
+        ("GenMoE_BatchEM", "GenMoE\nBatch*", "#1c2833", "off"),
+        ("CondFlow_Offline", "Flow\n40ep*", "#7b241c", "off"),
+    ]
+    for j, rk in enumerate(real_keys[:3]):
+        ax = axes[1, j]
+        rinfo = real[rk]
+        vals = []
+        cols = []
+        lbls = []
+        for k, lbl, col, kind in bar_spec:
+            if kind == "on":
+                vals.append(rinfo["online_models"][k]["nll_tail40"])
+            else:
+                vals.append(rinfo["offline_regimes"]["full_60pct"]["models"][k]["test_nll"])
+            cols.append(col)
+            lbls.append(lbl)
+        bx = np.arange(len(vals))
+        ax.bar(bx, vals, color=cols, edgecolor="white", linewidth=0.5)
+        ax.set_xticks(bx)
+        ax.set_xticklabels(lbls, fontsize=6.4)
+        ax.set_ylabel("Mean NLL on 40% test tail")
+        ax.set_title(f"{rk} (T={rinfo['T']}) — All 3 Regimes")
+        lo, hi = min(vals), max(vals)
         span = max(hi - lo, 0.15)
         ax.set_ylim(lo - 0.12 * span, hi + 0.18 * span)
-        ax.axhline(rinfo["online_models"]["GMR_t"]["nll_tail40"], color=colors["GMR_t"], ls="--", lw=0.9, alpha=0.7)
+        ax.axhline(rinfo["online_models"]["GMR_t_full"]["nll_tail40"], color="#10375c", ls="--", lw=0.9, alpha=0.75)
         ax.grid(axis="y", alpha=0.25)
 
-    handles, leg_labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, leg_labels, loc="lower center", ncol=7, fontsize=8.5, frameon=False, bbox_to_anchor=(0.5, 0.005))
     fig.text(
         0.5,
-        0.04,
-        "*Offline models trained with multiple passes on the chronological first 60% prefix; all other bars are strictly single-pass online.",
+        0.01,
+        "*Offline Batch EM (5 restarts) & Offline Flow (40 epochs) trained on first 60% prefix; WinEM refits Batch EM on a rolling W=500 window; all other models are strictly 1-pass O(1)-memory.",
         ha="center",
         fontsize=8,
         style="italic",
         color="#444444",
     )
-    plt.tight_layout(rect=[0.0, 0.06, 1.0, 0.95])
+    plt.tight_layout(rect=[0.0, 0.03, 1.0, 0.955])
     fig.savefig(out_path, dpi=180)
     plt.close(fig)
     print(f"\nSaved figure to {out_path}", flush=True)
@@ -578,33 +646,97 @@ def main() -> None:
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     t_start = time.perf_counter()
 
-    synthetic = _run_synthetic_suite(n_mc=10, t_steps=600)
+    # 1. Parallel synthetic suite (20 tasks = 2 datasets x 10 seeds)
+    print("[1/2] Running synthetic non-MR suite (10 MC x 2 datasets, parallel) ...", flush=True)
+    syn_jobs = [(c, s, 600) for c in ("cont_rare_lag2", "cont_tar_lag2") for s in range(10)]
+    syn_raw: dict[str, list[dict[str, dict[str, object]]]] = {"cont_rare_lag2": [], "cont_tar_lag2": []}
+    with ProcessPoolExecutor(max_workers=6) as ex:
+        for cname, _seed, compact in ex.map(_synthetic_seed_worker, syn_jobs):
+            syn_raw[cname].append(compact)
 
-    real_results: dict[str, object] = {}
-    conns_lag3 = [[0, 1], [0, 2], [0, 3]]
+    synthetic: dict[str, object] = {}
+    for cname, runs in syn_raw.items():
+        print(f"\n[synthetic] {cname} (10 MC, T=600)", flush=True)
+        model_names = list(runs[0].keys())
+        ref_name = "GMR_t_pair" if cname == "cont_rare_lag2" else "GMR_t_full"
+        ref_arr = np.array([r[ref_name]["nll_T"] for r in runs], dtype=np.float64)
+        others = [m for m in model_names if m != ref_name]
+        tests: dict[str, dict[str, float]] = {}
+        raw_ps = []
+        for k in others:
+            pt = paired_test(ref_arr, np.array([r[k]["nll_T"] for r in runs], dtype=np.float64))
+            tests[k] = {
+                "diff_mean": float(pt["mean_diff"]),
+                "win_rate": float(pt["win_rate_a"]),
+                "p_value": float(pt["wilcoxon_p"]),
+            }
+            raw_ps.append(float(pt["wilcoxon_p"]))
+        for k, ap in zip(others, holm_bonferroni(raw_ps)):
+            tests[k]["p_holm"] = float(ap)
 
-    # 1. Try UCI Power (Papamakarios et al. 2017 [18])
+        summary = {}
+        for m in model_names:
+            c_mat = np.stack([np.asarray(r[m]["cum_curve"], dtype=np.float64) for r in runs], axis=0)
+            c_mean = np.mean(c_mat, axis=0)
+            idx = np.linspace(0, len(c_mean) - 1, 60, dtype=int)
+            summary[m] = {
+                "nll_200": float(np.mean([r[m]["nll_200"] for r in runs])),
+                "nll_T": float(np.mean([r[m]["nll_T"] for r in runs])),
+                "nll_T_std": float(np.std([r[m]["nll_T"] for r in runs])),
+                "ms_per_step": float(np.mean([r[m]["ms_per_step"] for r in runs])),
+                "n_params": int(runs[0][m]["n_params"]),
+                "nonconv": int(sum(int(r[m]["nonconv"]) for r in runs)),
+                "damped_frac": float(np.mean([r[m]["damped_frac"] for r in runs])),
+                "cum_curve": [float(c_mean[i]) for i in idx],
+                "curve_t": [int(i + 1) for i in idx],
+            }
+            ti = tests.get(m, {})
+            p_str = f" | vs {ref_name}: win={ti['win_rate']:.0%} p_holm={ti['p_holm']:.2e}" if ti else " [REF]"
+            print(
+                f"  {m:18s} | @200={summary[m]['nll_200']:.3f} | @T={summary[m]['nll_T']:.3f}"
+                f" | {summary[m]['ms_per_step']:.2f}ms/st | p={summary[m]['n_params']}{p_str}",
+                flush=True,
+            )
+        synthetic[cname] = {"ref_model": ref_name, "models": summary, "paired_vs_ref": tests}
+
+    # 2. Parallel real-world streams (all 4 concurrently!)
+    print("\n[2/2] Running real-world 3-regime suite (4 streams in parallel) ...", flush=True)
+    real_jobs: list[tuple[str, np.ndarray, np.ndarray, int]] = []
     uci_power = _try_load_uci_power(max_len=5000, lag=3)
     if uci_power is not None:
-        real_results["uci_power_lag3"] = _run_real_stream(
-            "uci_power_lag3", uci_power[0], uci_power[1], conns_lag3, warmup=200
-        )
-
-    # 2. Cached real-world streams
+        real_jobs.append(("uci_power_lag3", uci_power[0], uci_power[1], 200))
     X_pm, y_pm = _load_pm25_continuous(max_len=5000, lag=3)
-    real_results["pm25_cont_lag3"] = _run_real_stream(
-        "pm25_cont_lag3", X_pm, y_pm, conns_lag3, warmup=200
-    )
-
+    real_jobs.append(("pm25_cont_lag3", X_pm, y_pm, 200))
     X_sun, y_sun = _load_sunspots(lag=3)
-    real_results["sunspots_lag3"] = _run_real_stream(
-        "sunspots_lag3", X_sun, y_sun, conns_lag3, warmup=200
-    )
-
+    real_jobs.append(("sunspots_lag3", X_sun, y_sun, 200))
     X_wti, y_wti = _load_wti(max_len=5000, lag=3)
-    real_results["wti_oil_lag3"] = _run_real_stream(
-        "wti_oil_lag3", X_wti, y_wti, conns_lag3, warmup=200
-    )
+    real_jobs.append(("wti_oil_lag3", X_wti, y_wti, 200))
+
+    real_results: dict[str, object] = {}
+    with ProcessPoolExecutor(max_workers=len(real_jobs)) as ex:
+        for name, res in ex.map(_real_stream_worker, real_jobs):
+            real_results[name] = res
+            print(f"\n[real] {name} (T={res['T']})", flush=True)
+            for mn, info in res["online_models"].items():
+                dm = res["dm_hac_online_vs_GMR_t_full"].get(mn, {})
+                p_str = f" | DM_p_holm={dm['p_holm']:.2e}" if dm else " [REF]"
+                print(
+                    f"  [stream] {mn:17s} | @200={info['nll_200']:.3f} | @T={info['nll_T']:.3f}"
+                    f" | tail40={info['nll_tail40']:.3f} | {info['ms_per_step']:.2f}ms/st"
+                    f" | nc={info['nonconv']} damp={info['damped_frac']:.4f}{p_str}",
+                    flush=True,
+                )
+            for tag in ("small_200", "full_60pct"):
+                off = res["offline_regimes"][tag]
+                print(f"  [offline {tag} -> tail40]", flush=True)
+                for mn, info in off["models"].items():
+                    dm = off["dm_vs_GMR_t_full_frozen"].get(mn, {})
+                    p_str = f" | DM_p_holm={dm['p_holm']:.2e}" if dm else " [REF]"
+                    print(
+                        f"    {mn:20s} | tail40={info['test_nll']:.3f} | train={info['train_s']:.2f}s"
+                        f" | p={info['n_params']}{p_str}",
+                        flush=True,
+                    )
 
     payload = {
         "meta": {
@@ -616,7 +748,7 @@ def main() -> None:
     }
     json_path = RESULTS_DIR / "reviewer_baselines.json"
     json_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    print(f"Saved JSON to {json_path} ({payload['meta']['total_seconds']:.1f}s total)", flush=True)
+    print(f"\nSaved JSON to {json_path} ({payload['meta']['total_seconds']:.1f}s total)", flush=True)
 
     _plot_results(payload, REPORTS_DIR / "reviewer_baselines_comparison.png")
 

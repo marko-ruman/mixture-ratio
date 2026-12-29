@@ -4,7 +4,7 @@
 
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/)
 [![Dependencies](https://img.shields.io/badge/deps-NumPy%20%7C%20SciPy-013243.svg)](pyproject.toml)
-[![Tests](https://img.shields.io/badge/tests-32%2F32%20passing-brightgreen.svg)](tests/)
+[![Tests](https://img.shields.io/badge/tests-33%2F33%20passing-brightgreen.svg)](tests/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Paper](https://img.shields.io/badge/IJACSP%202021-10.1002%2Facs.3219-orange.svg)](https://doi.org/10.1002/acs.3219)
 
@@ -164,13 +164,15 @@ Time-series comparisons use **Diebold–Mariano tests with Newey–West HAC vari
 
 ![Extended Real-World Benchmarks](reports/extended_real_benchmarks.png)
 
-### 2. Reviewer-Requested Model Families (Online 1-Pass vs. Offline Multi-Pass)
+### 2. Reviewer-Requested Model Families (Comprehensive 3-Regime Comparison)
 
-We also benchmark continuous `GMR_t` against **Generative MoE / CWM / GMAR** (`OnlineGenerativeMoE` via Online EM & `BatchGenerativeMoE` via 5-restart Batch EM), **Discriminative MoE** (`ContinuousOnlineMoE`), a 2-layer **Continuous Probabilistic Circuit / Gaussian SPN** (`OnlineGaussianPC`), and a PyTorch **Conditional Normalizing Flow** (`ConditionalNormalizingFlow`, Mixture-of-Logistics pushforward, both 1-pass online and 40-epoch offline) on synthetic switching + real-world streams including **UCI Household Electric Power Consumption (`uci_power_lag3`, Papamakarios et al. 2017 `[18]`)**:
+To evaluate both streaming and offline paradigms fairly — with matched component capacity (`GMR_t_full` and `GStdMix_full` matching full-covariance `GenMoE`) — we compare across **three regimes** on synthetic switching + real-world streams including **UCI Household Electric Power Consumption (`uci_power_lag3`, Papamakarios et al. 2017 `[18]`)**:
 
-- **Online 1-pass neural flows struggle sharply:** `CondFlow_1pass` (2,042 params) loses to `GMR_t` (48 params) on `cont_rare_lag2` (`1.540` vs `0.934`, 100% win), `uci_power` (`+1.020` vs `-0.045`), `pm25` (`+1.249` vs `-0.066`), and `sunspots` (`1.689` vs `0.654`). On PM2.5's 40% tail, single-pass `GMR_t` (`-0.178`) matches 40-epoch offline `CondFlow_Offline` (`-0.171`, `p_holm=0.70`).
-- **Sparse rare-event switching & UCI `Power`:** `GMR_t` ranks **#1 overall** on `cont_rare_lag2` (100% win vs `GStdMix`, `GenMoE_OnlineEM`, `DiscMoE`, `CondFlow`, `LinearAR`, `p_holm=0.0117`). On `uci_power_lag3` (1-pass), `GMR_t` (`-0.045`) beats `GenMoE_OnlineEM` (`+0.481`), `DiscMoE` (`+0.126`), `PC/SPN` (`+1.131`), `Flow` (`+1.020`), and `LinearAR` (`+0.673`), while `GStdMix` wins online (`-0.231`) and `GenMoE_BatchEM` wins offline (`-1.045`).
-- **Honest wins for full-covariance `GenMoE_OnlineEM`:** On dense multi-lag streams (`cont_tar_lag2`: `1.032` vs `1.121`; `pm25_cont_lag3`: `-0.130` vs `-0.066`; `sunspots_lag3`: `0.517` vs `0.654`), full-covariance Online EM beats *pairwise* `GMR_t` and runs ~10× faster (`0.22` vs `2.2 ms/step`).
+- **Regime A — Strict $O(1)$-Memory 1-Pass Streaming:** With matched capacity, `GMR_t_full` (`nc=0`, `damp ≤ 0.38%`) ranks **#1 overall** on `cont_rare_lag2` (`0.881`), `cont_tar_lag2` (`0.958`, 100% win over every baseline, `p_holm=0.0156`), **UCI `Power` `[18]`** (`-0.581` vs matched `GStdMix_full -0.427`, `p_holm=4.7e-26`; `GenMoE_OnlineEM +0.481`, `1.7e-10`; `CondFlow_1pass +1.020`), and **Sunspots** (`0.502` vs `GStdMix_full 0.557`, `1.4e-10`, and `@200: 0.539 vs GenMoE 0.822`). On PM2.5, `GenMoE_OnlineEM` (`-0.130`) leads full-stream over `GMR_t_bigram` (`-0.114`) and `GMR_t_full` (`-0.101`), while `GMR_t` leads at `@200` (`0.030/0.050` vs `0.111`). On 2020-shock WTI oil, un-forgotten `GMR_t` (`-2.207`) loses to `OnlineGaussianPC` (`-2.354`) and `GStdMix` (`-2.309`).
+- **Regime C — Causal Rolling-Window Multi-Pass EM (`WindowedGenerativeMoE`, $W=500$):** Buffering 500 points and refitting multi-pass Batch EM still loses to 1-pass `GMR_t_full` on UCI `Power` (`-0.330`, `p_holm=5.4e-7`), PM2.5 (`+0.781`), Sunspots (`1.767`), and WTI (`-1.672`) due to out-of-window point-estimate variance spikes.
+- **Regime B — Pure Frozen Offline Splits (`N_train = 200` vs. `N_train = 60%` → `tail40`):**
+  - *Small data (`N_train = 200`):* 1-pass **frozen** `GMR_t_full` beats 5-restart `GenMoE_BatchEM` and 40-epoch `CondFlow_Offline` on **UCI `Power`** (`2.521` vs `4.948` and `3.453`, `p_holm ≤ 7.5e-54`) and **Sunspots** (`0.538` vs `0.587` and `0.656`), and avoids Batch EM's collapse on WTI (`-2.072` vs `-0.175`).
+  - *Abundant data (`N_train = 60%`):* Multi-restart `GenMoE_BatchEM` wins honestly on UCI `Power` (`-1.045`), PM2.5 (`-0.246`), and Sunspots (`0.417`), yet strictly **frozen** 1-pass `GMR_t_full` still beats 40-epoch `CondFlow_Offline` on UCI `Power` (`-0.776` vs `-0.661`, `p_holm=4.5e-7`) and ties it on PM2.5 (`p_holm=0.52`) and Sunspots (`p_holm=0.49`).
 
 ![Reviewer Baselines Comparison](reports/reviewer_baselines_comparison.png)
 
@@ -234,7 +236,7 @@ src/mr/
 examples/
   quickstart_tutorials.py # 4 runnable tutorials (discrete, continuous, mixed, forgetting)
 scripts/                  # All benchmark & ablation runners
-tests/                    # 32 unit tests (exact reductions, FD checks, affine invariance, baselines, stats)
+tests/                    # 33 unit tests (exact reductions, FD checks, affine invariance, baselines, stats)
 docs/                     # CONTINUOUS_MR_THEORY.md & agent brief
 reports/                  # Plots, JSON results, defense report, LaTeX technical note
 ```

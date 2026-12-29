@@ -11,6 +11,7 @@ from mr.reviewer_baselines import (
     ConditionalNormalizingFlow,
     OnlineGaussianPC,
     OnlineGenerativeMoE,
+    WindowedGenerativeMoE,
 )
 
 
@@ -88,6 +89,21 @@ class TestReviewerBaselines(unittest.TestCase):
         grid = np.linspace(-40.0, 40.0, 4000)
         X_probe = np.broadcast_to(np.array([[0.7, -0.3]]), (len(grid), 2)).copy()
         nll_grid, _ = flow_off.eval_nll_and_means(X_probe, grid)
+        integral = float(np.trapz(np.exp(-nll_grid), grid))
+        self.assertAlmostEqual(integral, 1.0, delta=1e-2)
+
+    def test_windowed_generative_moe_causal_and_normalized(self) -> None:
+        X, y = _make_switching_data(n=300, seed=5)
+        m = WindowedGenerativeMoE(
+            n_regressors=2, n_components=2, window_size=120, refit_every=60, n_init=2, max_iter=30, seed=0
+        )
+        nll, means = m.prequential_fit_predict(X, y)
+        self.assertTrue(np.all(np.isfinite(nll)))
+        self.assertTrue(np.all(np.isfinite(means)))
+        self.assertIsNotNone(m._batch)
+        grid = np.linspace(-15.0, 15.0, 1200)
+        X_probe = np.broadcast_to(np.array([[0.8, -0.4]]), (len(grid), 2)).copy()
+        nll_grid, _ = m._batch.eval_nll_and_means(X_probe, grid)  # type: ignore[union-attr]
         integral = float(np.trapz(np.exp(-nll_grid), grid))
         self.assertAlmostEqual(integral, 1.0, delta=1e-2)
 
