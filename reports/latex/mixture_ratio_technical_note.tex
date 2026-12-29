@@ -63,8 +63,14 @@
 \maketitle
 
 \begin{abstract}
-\noindent This technical note documents the \emph{complete, general} unified formulation, conjugate posterior families, complement theory, approximate Bayesian recursive estimation equations, single-pass algorithm, and empirical evaluation of discrete, continuous, and arbitrary mixed discrete--continuous Mixture Ratio (MR) models—supporting \emph{both} continuous ($O_t \in \R$) and discrete ($O_t \in \{0,\dots,K_0-1\}$) targets with arbitrary mixed discrete/continuous regressors. Three concrete methodological results are presented beyond Kárný \& Ruman (2021) and Ruman (2018): (i)~a proper, parameter-free, affine-invariant hybrid complement distribution $G_{t;c}(\underline{\rho}_{t;c})$ (uniform on discrete complements, causal 1D NIG reference marginals on continuous complements) that eliminates the Bartlett--Lindley dimensional collapse of flat Gaussian complements; (ii)~a natural-precision ($\tau = 1/r$) first-order Taylor expansion of the ratio denominator $H(\rho_t, \Theta)$ that removes the $1/(\nu-2)^2$ variance-explosion instability and conserves degrees of freedom to first order; and (iii)~a verified list of algebraic errata and forgetting-rule findings. All models pass 28/28 unit tests (exact reductions to $10^{-9}$, central finite-difference gradient checks, Monte Carlo validation) and achieve zero non-converged updates across $>500{,}000$ recursive steps. On 11 continuous/mixed real-world online benchmarks with autocorrelation-robust Diebold--Mariano HAC and Holm--Bonferroni-adjusted Wilcoxon tests, the mixed MR classifier achieves the lowest log-loss and Brier score on 4 of 5 classification tasks while ties and losses on additive/smooth regression streams are reported explicitly.
+\noindent This technical note provides a self-contained, unified mathematical formulation, simplified recursive Bayesian estimation algorithm, and empirical evaluation of discrete, continuous, and arbitrary mixed discrete--continuous Mixture Ratio (MR) models—supporting \emph{both} continuous ($O_t \in \R$) and discrete ($O_t \in \{0,\dots,K_0-1\}$) targets with arbitrary mixed regressors. Building on Ruman (2018 MSc thesis), Ruman \& Kárný (ICCAIRO 2019), and Kárný \& Ruman (\emph{IJACSP} 2021), we present four concrete methodological advances: (i)~a proper, parameter-free, affine-invariant hybrid complement $G_{t;c}(\underline{\rho}_{t;c})$ (uniform on discrete complements, causal 1D NIG reference marginals on continuous complements) that eliminates the Bartlett--Lindley collapse of flat Gaussian complements; (ii)~three algebraic simplifications (exponential-family natural-moment matching, log-space covariance cancellation, and specialized Newton solvers) that collapse six pages of MSc Chapter~6 / Appendix derivations into four closed-form lines plus two tiny guaranteed-convergent Newton solves; (iii)~a natural-precision ($\tau = 1/r$) Taylor expansion of $H(\rho_t, \Theta)$ that removes the $1/(\nu-2)^2$ variance-explosion instability and conserves degrees of freedom to first order; and (iv)~an equation-by-equation errata and forgetting-rule audit. All models pass 33/33 unit tests (exact reductions to $10^{-9}$, finite-difference gradient checks, numerical normalization, and Monte Carlo validation) with zero non-converged updates across $>500{,}000$ recursive steps, and are benchmarked across 3 regimes (strict 1-pass streaming, rolling-window EM, and frozen offline/5-fold CV) against Generative MoE/CWM, Discriminative MoE, Probabilistic Circuits, and Conditional Normalizing Flows.
 \end{abstract}
+
+\begin{algobox}{Context \& Roadmap for the Reader (Recap Since 2018--2021)}
+\textbf{Background:} Mixture Ratios were introduced in Ruman's 2018 MSc thesis (\emph{Mixture Ratios for Decision Making}, FJFI ČVUT), condensed for discrete Markov chains in Ruman \& Kárný (ICCAIRO 2019), and published as a general exponential-family framework in Kárný \& Ruman (\emph{IJACSP} 2021, 35:660--675, referred to below as \emph{Paper~C}). The key idea is simple: conditioning a \emph{joint} finite mixture over $(O_t, \rho_t)$ produces a ratio of mixtures whose component weights $w_c(\rho_t, \Theta)$ depend dynamically on the regressor $\rho_t$ without introducing extra gating parameters.\\[3pt]
+\textbf{What remained open after Paper~C (2021):} (1)~Only the discrete Markov case had working code; MSc Ch.~6 derived a continuous Gaussian/NIG version on paper (with several hand-derivation typos and an untested ``very flat Gaussian'' complement) that was never implemented, and the mixed discrete--continuous case (Remark~11) existed only as an outline. (2)~Paper~C's component-wise forgetting rule (§4.3) and the 2019 forgetting anomaly (Table~II) were unresolved. (3)~The doctoral thesis opponents requested non-MR data, Taylor-vs.-MC scaling checks, real-world benchmarks, and comparisons with Generative MoE/CWM, Probabilistic Circuits, and Normalizing Flows.\\[3pt]
+\textbf{How to read this note:} \textbf{Section~1} gives the unified discrete/continuous/mixed model from scratch (including a 4-regime taxonomy table and worked example). \textbf{Section~2} solves the continuous/mixed complement problem $G_{t;c}$ (Proposition~1). \textbf{Section~3} derives the simplified Bayes + Kerridge + precision-Taylor updates (Proposition~2) and walks through the exact simplifications and errata relative to MSc~2018 and Paper~C~2021 (§3.5). \textbf{Section~4} summarizes the single-pass algorithm; \textbf{Sections~5--6} present the empirical results and open problems.
+\end{algobox}
 
 % ============================================================================
 \section{Unified Mixture Ratio Formulation (Discrete, Continuous, and Mixed)}
@@ -506,14 +512,64 @@ $\kappa_d = -\frac{u_{d,c,o}}{2}(\tilde\tau^{-1}-e^2)(-2\tilde\tau/\tilde\nu) = 
 \paragraph{Backtracking safeguard.}
 If first-order Taylor terms ever violate $s_2 > 0$, $s_1 + \ln s_2 > 10^{-12}$, $\lambda_{\min}(V_\psi^{-1}) > 10^{-10}$, or $\lse(r_\alpha) < 0$, we backtrack $\eta \in \{1.0, 0.5, 0.25, 0.0\}$ on $(\Delta r, \Delta s_1, \Delta s_2, \Delta m_1, \Delta M_2)$. At $\eta = 0$, positivity and positive-definiteness are guaranteed by Jensen's inequality. Across all real-world experiments, $\eta < 1$ triggered on $\le 0.1\%$ of steps.
 
-\subsection{Summary of Errata \& Findings vs.~Published Paper C and MSc 2018}
-\begin{enumerate}
-  \item \textbf{Paper C Eq.~(21) typo:} Printed $\beta_{t;c}$ divides by $G_c(\underline{\rho}_{t;c})$; Eq.~(20) correctly places $G_c$ in the numerator (implemented accordingly).
-  \item \textbf{Legacy discrete code omission:} The prototype omitted $\partial H / \partial \Theta_{\tilde c}$ in $L[c+1]$. Adding this exact cross-term reduced Gate~0 cumulative KL by $0.667$ nats ($52\%$ larger gain over $\mathrm{StdMix}$) and improved agreement with Monte Carlo across every tested $(|O|,|c|)$.
-  \item \textbf{MSc Ch.~6 NIG typos corrected:} (a) explicit intercept $1$ in $\tilde\psi_{ci}$; (b) factor $1/2$ in $\partial H/\partial r_{ci}$; (c) $\Cov(r,1/r) = -2/(\nu-2)$ (not $+2/(\nu+2)$) and omitted $\Cov(r,\ln r) = 2\Lambda/(\nu-2)^2$; (d) factor $1/2$ and removed stray $\Gamma$ in Eq.~(6.34) for $\nu$.
-  \item \textbf{Variance vs.~precision Taylor:} Replaced MSc Ch.~6's variance-$r$ expansion with natural precision $\tau = 1/r$ (Proposition~2), eliminating regressor variance explosion.
-  \item \textbf{Forgetting behavior (Paper C §4.3 vs.~Paper D Table~II):} With $\Be(\cdot)$ analytically cancelled against $I_{-1}$, Paper C's $\lambda_t^{-1} = 1 + F/\hat F$ is completely overflow-free with $\lambda_t, \lambda_{t;c} \approx 0.52$--$0.54$. However, mixing $v_t = \lambda_t \hat v_t + (1-\lambda_t) v_{t-1}$ acts as $\sim 2\times$ learning-rate damping rather than exponential forgetting of old data, explaining why it slightly degrades stationary streams and fails abrupt switches (consistent with Paper D Table~II for the 2014 ratio form).
-\end{enumerate}
+\subsection{From the 2018 MSc Thesis \& Paper C (2021) to the Present Formulation}
+
+Readers familiar with Ruman (2018, Ch.~6 \& Appendix pp.~61--66) may notice that the continuous and mixed update equations in §§3.2--3.4 are dramatically shorter than the original 10-page integral derivations for $L_{ci}^1, L_{ci}^2, L_{ci}^3$. Both start from the exact same chain-rule NIG model and Kerridge projection principle; the gain in simplicity and numerical stability comes from \textbf{three mathematical tricks} plus fixing a small set of hand-derivation errors.
+
+\paragraph{Trick 1: Match the four exponential-family natural moments instead of expanding $L_{ci}^3$.}
+In Ruman (2018, Eq.~6.19 \& Appendix pp.~64--66), the unknown target parameters $(\hat\theta_{ci}, V_{\psi,ci})$ were kept \emph{inside} the integral
+$L_{ci}^3 = \int \frac{1}{r}(\theta - \hat\theta)^\top V_\psi (\theta - \hat\theta)\,H\sum_d \gamma_d Q_d\,d\Theta$,
+which forced splitting the quadratic form into parts $I + II$ with explicit matrix-entry sums $[L_{ci}^3]_{kl}$ before differentiating. Instead, observe that the $\NIG$ log-density \eqref{eq:nig} is linear in just four natural sufficient statistics:
+\[
+  T(\theta, r) = \big(\ln r,\;\; 1/r,\;\; \theta/r,\;\; \theta\theta^\top/r\big).
+\]
+Minimizing Kerridge inaccuracy $\Kerr(\tilde P_t \| \hat P_t)$ therefore reduces to \emph{exact moment matching}: compute the four expectations $(s_1, s_2, m_1, M_2) = \E_{\tilde P_t}[T(\theta, r)]$ once, and the optimal $(\hat\theta_{\mathrm{new}}, V_{\psi,\mathrm{new}}, \nu_{\mathrm{new}}, \Lambda_{\mathrm{new}})$ drops out in the four lines of \eqref{eq:nig_proj}.
+
+\paragraph{Trick 2: Cancel normalizing constants in log-space via the covariance identity.}
+The 2018 Appendix carried raw normalizing constants $\Be(\tilde v)$, $N(\tilde\nu, \tilde G)$, $H_d$, and $H_d^2$ through explicit Gamma substitutions ($x = \Lambda/(2r)$, Eqs.~7.40--7.50), which obscures structure and causes floating-point overflow for $t > 200$. Normalizing first in log-space ($w_d = \softmax_d(\ln\gamma_{t;d} + \ln H_d)$, $\tilde w_{d,c} = \exp(\ell_c^{(d)} + \ln H_d)$) and writing any first-order Taylor integral as
+\begin{equation}
+  \frac{\E_{\tilde Q_d}\big[f(\Theta)\,H(\Theta)\big]}{H_d}
+  \approx \E_{\tilde Q_d}[f(\Theta)]
+  + \left(\frac{\nabla H_d}{H_d}\right)^\top \Cov_{\tilde Q_d}\big(\Theta, f(\Theta)\big),
+  \qquad
+  \frac{\nabla H_d}{H_d} = -\tilde w_{d,c}\,\nabla\ln N_c,
+  \label{eq:cov_trick}
+\end{equation}
+cancels every $\Be(\cdot)$, $N(\cdot)$, $H_d$, and $H_d^2$ identically, leaving only bounded weights $u_{d,c} = w_d \tilde w_{d,c} \in (0,1)$ multiplied by six elementary Gamma/Gaussian covariances.
+
+\paragraph{Trick 3: Precision-space ($\tau = 1/r$) Taylor and eliminating generic \texttt{fsolve}.}
+Replacing variance $r$ with natural precision $\tau = 1/r$ eliminates all $1/(\nu-2)^2$ divergences (Proposition~2). On the optimization side, inverting the digamma function $\psi(\cdot)$ has no closed-form elementary inverse, so numerical root-finding cannot be eliminated completely—but generic black-box $O(K^3)$ \texttt{fsolve} (Ruman 2018, Eqs.~6.34--6.35) is replaced completely by:
+\begin{itemize}
+  \item \textbf{Closed-form algebra (no solver):} $\hat\theta_{\mathrm{new}} = m_1/s_2$, $V_{\psi,\mathrm{new}} = (M_2 - s_2\hat\theta_{\mathrm{new}}\hat\theta_{\mathrm{new}}^\top)^{-1}$ (Cholesky), and $\Lambda_{\mathrm{new}} = \nu_{\mathrm{new}}/s_2$.
+  \item \textbf{Provably unique 1D Newton for $\nu$:} Solving $\ln(\nu/2) - \psi(\nu/2) = s_1 + \ln s_2$ (strictly decreasing on $(0,\infty)$) from the asymptotic guess $x_0 = \frac{1}{2(s_1+\ln s_2)}$ converges to $10^{-10}$ in 3--5 scalar steps.
+  \item \textbf{Exact $O(K)$ Sherman--Morrison Newton for Dirichlet vectors:} Exploiting the diagonal-minus-rank-1 Hessian of $\ln\Be(v) - \langle v, r\rangle$ converges to $10^{-10}$ in 4--8 linear-time steps (\texttt{nonconverged=0} across $>500{,}000$ updates).
+\end{itemize}
+
+\paragraph{Verified errata and forgetting-rule diagnosis.}
+Table~\ref{tab:errata} collects every algebraic/code discrepancy verified against Paper~C (2021), Paper~D (2019), and Ruman (2018, Ch.~6 \& Appendix).
+
+\begin{table}[ht]
+\centering\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\caption{Equation-by-equation errata and diagnostics relative to Ruman (2018), Paper~D (2019), and Paper~C (2021).}
+\label{tab:errata}
+\begin{tabular}{@{}*{4}{>{\raggedright\arraybackslash}p{3.9cm}}@{}}
+\toprule
+\textbf{Source location} & \textbf{Original expression / behavior} & \textbf{Corrected expression / fix} & \textbf{Observed effect} \\
+\midrule
+Paper~C Eq.~(21) & $\beta_{t;c}$ printed with $/G_c(\underline{\rho}_{t;c})$ & Multiply by $G_c(\underline{\rho}_{t;c})$ (matches Eq.~20) & Restores algebraic consistency \\[3pt]
+Legacy discrete code & Omitted $\partial H/\partial\Theta_{\tilde c}$ in $L[c+1]$ & Full Taylor cross-term (§3.3) & $-0.667$ nats Gate~0 KL ($+52\%$ gain vs.~\texttt{StdMix}) \\[3pt]
+MSc Eq.~(6.1), p.~31 & $\psi_{ci} = (\phi_{c(i+1)},\dots,\phi_{cn_c})$, empty $\psi_{cn_c}$ & Explicit intercept $1$ in $\tilde\psi_{ci}$ & Unconstrained $\Norm(\mu_c,\Sigma_c)$ \\[3pt]
+MSc Ch.~6, p.~36 & $\partial H/\partial r_{cj}$ missing factor $1/2$ & $-\tilde w_{d,c}(e^2 - \tilde r)/(2\tilde r^2)$ (then $\tau$-form) & Fixes $2\times$ gradient scale error \\[3pt]
+MSc Eq.~(6.27) \& App.~(7.44), p.~63 & Dropped $\partial H/\partial r$ in $L_{ci}^1$ assuming $\E[r-\hat r]=0$ suffices & Retains $\Cov(r,\ln r) = +2\Lambda/(\tilde\nu-2)^2$ (then $\tau$-form: $-2\tilde\tau/\tilde\nu$) & Essential for exact 1-step Taylor vs.~MC agreement \\[3pt]
+MSc Eqs.~(6.28--6.29) \& App.~p.~64 & Printed $+2/(\tilde\nu + 2)$ for $\Cov(r, 1/r)$ & Exact $\Cov(r,1/r) = -2/(\tilde\nu - 2)$ (negative!) & Fixes sign \& denominator error \\[3pt]
+MSc Eqs.~(6.31--6.32), pp.~38--39 & Stray $[1,\dots,1]^\top$ on $b_d$; $[L_{ci}^2]_{kl}$ typo & Replaced cleanly by natural-moment Eq.~\eqref{eq:nig_proj} & Eliminates vector-collapse bug \\[3pt]
+MSc Eq.~(6.34), p.~39 & Stray $\Gamma(\frac{1}{2}\nu)$ and $-1$ in $\nu$ equation & $\ln(\nu/2) - \psi(\nu/2) = s_1 + \ln s_2$ & Prevents factorial overflow; unique root \\[3pt]
+MSc p.~32 \& Alg.~4 (REFIL, p.~34) & Flat Gaussian $P_c(\underline{\psi}_c)$; REFIL typos on lines 7 \& 10 & Causal 1D NIG marginal (Prop.~1) + direct SPD Cholesky rank-1 update \eqref{eq:nig_conj} & Eliminates Bartlett--Lindley collapse; $0$ non-SPD failures \\[3pt]
+Paper~C §4.3 vs.~Paper~D Table~II & Overflow in raw $\Be(\cdot)$; why forgetting hurt stationary runs & Cancel $\Be(\cdot)$ with $I_{-1}$; yields stable $\lambda \approx 0.52$--$0.54$ & Reveals $\sim 2\times$ LR damping (not exp.~forgetting), explaining Paper~D Table~II \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 % ============================================================================
 \section{Single-Pass Online Algorithm}
@@ -553,7 +609,7 @@ scalars. For discrete lag-$n$ models, pairwise components scale linearly in $n$ 
 % ============================================================================
 
 \paragraph{Experimental protocol.}
-All evaluations are strictly causal, single-pass, prequential: at every step $t$, each model predicts $P(O_t \mid \rho_t, D^{t-1})$ and is scored by negative log-likelihood $-\ln P(O_t \mid \rho_t, D^{t-1})$ \emph{before} observing $O_t$ or updating its state. Continuous feature standardization uses only an initial causal warmup window ($40$--$200$ rows), and all regression metrics are reported in original target units. Forgetting is disabled ($\lambda=1$) except in the explicit forgetting ablation. All 28 unit tests pass in 7.1\,s, covering $O(K)$ Dirichlet and unique $\nu$ roundtrips, exact reductions of \texttt{MixedMixtureRatio} to discrete and Gaussian MR ($10^{-9}$), central finite-difference checks of $\nabla \ln H$, affine invariance, 1-step Taylor vs.~$S=20{,}000$ Monte Carlo checks, 150-step non-explosion, and statistical test implementations.
+All evaluations are strictly causal, single-pass, prequential: at every step $t$, each model predicts $P(O_t \mid \rho_t, D^{t-1})$ and is scored by negative log-likelihood $-\ln P(O_t \mid \rho_t, D^{t-1})$ \emph{before} observing $O_t$ or updating its state. Continuous feature standardization uses only an initial causal warmup window ($40$--$200$ rows), and all regression metrics are reported in original target units. Forgetting is disabled ($\lambda=1$) except in the explicit forgetting ablation. All 33 unit tests pass in 12.2\,s, covering $O(K)$ Dirichlet and unique $\nu$ roundtrips, exact reductions of \texttt{MixedMixtureRatio} to discrete and Gaussian MR ($10^{-9}$), central finite-difference checks of $\nabla \ln H$, numerical density normalization ($\int p(y\mid x)\,dy = 1$), affine invariance, 1-step Taylor vs.~$S=20{,}000$ Monte Carlo checks, 150-step non-explosion, and statistical test implementations.
 
 \paragraph{Datasets.}
 Beyond synthetic non-MR stress tests (\texttt{context\_hmm}, \texttt{nonlinear\_tar}, \texttt{abrupt\_switch}, \texttt{rare\_fault}, and \texttt{state\_lag\_switch}), we evaluate 11 continuous/mixed real-world tasks (plus discrete \emph{Alice's Adventures in Wonderland} character classes and binned Beijing PM2.5) spanning finance (WTI crude oil daily log-returns), energy (ETTh1 transformer oil temperature), environmental sensing (UCI Beijing PM2.5 regression and EPA hazard alerting), meteorology (Seattle daily rain classification and max-temperature regression), astrophysics (monthly sunspots), and tabular classification/regression (Titanic survival, Pima Indians diabetes, UCI Auto MPG, UCI Breast Cancer Wisconsin).
